@@ -4,7 +4,6 @@ import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions._
 import org.apache.spark.sql.types._
 
-// Run once before the demo: cleans the CSV and saves one document per product in MongoDB.
 // submit.sh ProductCatalogJob --input /data/sample.csv
 object ProductCatalogJob {
 

@@ -1,7 +1,7 @@
 package shopflow
 
 // All the settings of the project.
-// You can change any of them when running a job, e.g. --window "10 minutes"
+
 case class Config(
     kafka: String           = "kafka:29092",
     topic: String           = "shop-events",
