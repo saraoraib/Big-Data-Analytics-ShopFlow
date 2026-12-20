@@ -1,0 +1,6 @@
+confluent-kafka>=2.4
+pymongo>=4.6
+streamlit>=1.50
+pandas>=2.0
+numpy>=1.26
+matplotlib>=3.8

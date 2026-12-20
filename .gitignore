@@ -1,0 +1,20 @@
+# data (only the small sample is committed)
+data/*.csv
+!data/sample_small.csv
+# build output
+spark/target/
+spark/project/target/
+spark/project/project/
+.bsp/
+.idea/
+*.class
+# python
+__pycache__/
+.venv/
+venv/
+# latex build files
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.bbl
+paper/*.blg
