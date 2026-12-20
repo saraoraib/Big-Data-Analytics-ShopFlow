@@ -1,0 +1,105 @@
+/* Dashboard styles (loaded by app.py). Colours: views blue, cart yellow, bought green, money not collected red. */
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap');
+:root { --ink:#1D2A44; --paper:#F6F8FC; --muted:#5B6780; --line:#DDE3EE;
+         --blue:#4C7DF0; --yellow:#FFC83D; --green:#1FA38A; --coral:#F2545B; }
+.stApp { background: var(--paper); }
+.stApp, .stApp p, .stApp li, .stApp label { font-family: 'Figtree', sans-serif; color: var(--ink); }
+.stApp h1, .stApp h2, .stApp h3 { font-family: 'Bricolage Grotesque', sans-serif; color: var(--ink);
+                                   letter-spacing: -0.01em; }
+.block-container { padding-top: 2rem; max-width: 1280px; }
+.stApp h2 { margin-top: 1.6rem; }
+[data-testid="stHeader"] { background: transparent; }
+
+/* ---- sidebar: the store remote ---- */
+section[data-testid="stSidebar"] { background: var(--ink); }
+section[data-testid="stSidebar"] h2, section[data-testid="stSidebar"] h3,
+section[data-testid="stSidebar"] p, section[data-testid="stSidebar"] label,
+section[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { color: #E8EDF7 !important; }
+section[data-testid="stSidebar"] [data-baseweb="select"] * { color: var(--ink) !important; }
+section[data-testid="stSidebar"] [data-testid="stExpander"] { border-color: #3A4866; }
+section[data-testid="stSidebar"] [data-testid="stExpander"] summary p { font-weight: 600; }
+section[data-testid="stSidebar"] hr { border-color: #3A4866; }
+section[data-testid="stSidebar"] .stButton button { width: 100%; border-radius: 6px; font-weight: 700; }
+section[data-testid="stSidebar"] .stButton button * ,
+section[data-testid="stSidebar"] button[role="radio"] * { color: var(--ink) !important; }
+section[data-testid="stSidebar"] button[role="radio"] { background: white; }
+section[data-testid="stSidebar"] button[role="radio"][aria-checked="true"] { background: var(--yellow);
+    border-color: var(--yellow); font-weight: 700; }
+section[data-testid="stSidebar"] .stButton button[kind="primary"] { background: var(--yellow); color: var(--ink);
+                                                                     border: none; }
+.remote-note { color: #9FB0CF !important; font-size: .85rem; margin: -.4rem 0 1rem; }
+.sale-on { background: var(--yellow); color: var(--ink) !important; padding: .6rem .8rem; border-radius: 6px;
+            font-weight: 600; margin-bottom: .6rem; }
+
+/* ---- hero ---- */
+.status { display: inline-flex; align-items: center; gap: .5rem; font-size: .9rem; color: var(--muted);
+           background: white; border: 1px solid var(--line); border-radius: 999px; padding: .25rem .8rem; }
+.status .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--green);
+               box-shadow: 0 0 0 0 rgba(31,163,138,.6); animation: pulse 2s infinite; }
+.status.off .dot { background: #B4BCCB; animation: none; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(31,163,138,.55); } 70% { box-shadow: 0 0 0 .55rem rgba(31,163,138,0); }
+                   100% { box-shadow: 0 0 0 0 rgba(31,163,138,0); } }
+@media (prefers-reduced-motion: reduce) { .status .dot { animation: none; } }
+
+/* the price tag: the one loud element */
+.tagrow { display: flex; flex-wrap: wrap; gap: 1.2rem; align-items: stretch; margin-bottom: .6rem; }
+.pricetag { position: relative; background: var(--coral); color: white; padding: 1rem 1.6rem 1rem 2.6rem;
+             clip-path: polygon(1.4rem 0, 100% 0, 100% 100%, 1.4rem 100%, 0 50%); min-width: 19rem; }
+.pricetag::before { content: ""; position: absolute; left: 1.15rem; top: 50%; width: .7rem; height: .7rem;
+                     margin-top: -.35rem; border-radius: 50%; background: var(--paper); }
+.pricetag .big { font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: 2.6rem; line-height: 1; }
+.pricetag .small { font-size: .95rem; opacity: .95; margin-top: .3rem; color: white; }
+.side-figure { background: white; border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1.2rem; min-width: 12rem; }
+.side-figure .big { font-family: 'Bricolage Grotesque', sans-serif; font-weight: 700; font-size: 1.8rem; }
+.side-figure .small { color: var(--muted); font-size: .9rem; }
+
+/* ---- sections ---- */
+.section-note { color: var(--muted); margin: -.6rem 0 1rem; max-width: 60em; }
+.hot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: .9rem; }
+.hot { background: white; border: 1px solid var(--line); border-left: 6px solid var(--yellow); border-radius: 6px;
+        padding: .9rem 1rem; }
+.hot.flash { border-left-color: var(--coral); }
+.hot .times { font-family: 'Bricolage Grotesque', sans-serif; font-weight: 800; font-size: 1.9rem; line-height: 1; }
+.hot .times span { font-size: .95rem; font-weight: 500; color: var(--muted); }
+.hot .name { font-weight: 700; margin: .45rem 0 .1rem; }
+.hot .meta { color: var(--muted); font-size: .9rem; }
+.hot .badge { float: right; background: var(--coral); color: white; font-size: .75rem; font-weight: 700;
+               padding: .1rem .45rem; border-radius: 4px; }
+.calm { background: white; border: 1px dashed var(--line); border-radius: 6px; padding: 1rem 1.2rem; color: var(--muted); }
+
+.rows { background: white; border: 1px solid var(--line); border-radius: 8px; padding: .3rem 1rem; }
+.row { display: grid; grid-template-columns: minmax(0, 2.2fr) 3fr 5.5rem; gap: .9rem; align-items: center;
+        padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: none; }
+.row .who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .who small { display: block; color: var(--muted); font-weight: 400; }
+.bar { height: .7rem; background: #EEF1F7; border-radius: 3px; position: relative; overflow: hidden; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--blue); border-radius: 3px; }
+.row .val { text-align: right; font-weight: 700; }
+.row .val small { display: block; color: var(--muted); font-weight: 400; font-size: .78rem; }
+
+/* ---- KPI tiles ---- */
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .9rem; margin: .4rem 0 1rem; }
+.kpi { background: white; border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1.1rem; }
+.kpi .lbl { color: var(--muted); font-size: .92rem; }
+.kpi .val { font-family: 'Bricolage Grotesque', sans-serif; font-weight: 700; font-size: 2rem; line-height: 1.15; }
+.kpi .chg { font-size: .85rem; font-weight: 600; }
+.kpi .chg.up { color: var(--green); } .kpi .chg.down { color: var(--coral); } .kpi .chg.flat { color: var(--muted); }
+.kpi.view { border-top: 4px solid var(--blue); } .kpi.cart { border-top: 4px solid var(--yellow); }
+.kpi.buy { border-top: 4px solid var(--green); } .kpi.money { border-top: 4px solid var(--ink); }
+.period { font-family: 'Bricolage Grotesque', sans-serif; font-weight: 700; font-size: 1.15rem; margin: 1rem 0 .1rem; }
+.period span { color: var(--muted); font-family: 'Figtree', sans-serif; font-weight: 400; font-size: .95rem; }
+
+/* ---- "needs your attention" list ---- */
+.todo { display: grid; grid-template-columns: 2.6rem 1fr auto; gap: .9rem; align-items: center;
+         background: white; border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem; margin-bottom: .6rem; }
+.todo .ico { width: 2.6rem; height: 2.6rem; border-radius: 50%; display: flex; align-items: center;
+              justify-content: center; font-size: 1.25rem; }
+.todo.hot .ico { background: #FFEDBF; } .todo.fix .ico { background: #DCE6FD; } .todo.cart .ico { background: #FDE1E2; }
+/* suggested next step: plain text, not a button */
+.todo .act { color: var(--muted); font-size: .85rem; text-align: right; white-space: nowrap; }
+.todo .act b { color: var(--ink); }
+.todo .what { font-weight: 700; } .todo .why { color: var(--muted); font-size: .92rem; }
+.stTabs [data-baseweb="tab-list"] { gap: .4rem; }
+[role="tab"] p, [role="tab"] div { font-size: 1.1rem !important; font-weight: 600 !important; }
+[role="tab"] { padding: .5rem .7rem !important; }
