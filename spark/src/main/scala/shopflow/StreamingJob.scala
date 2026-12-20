@@ -4,19 +4,18 @@ import org.apache.spark.sql.{Column, DataFrame, SparkSession}
 import org.apache.spark.sql.functions._
 import org.apache.spark.sql.streaming.{OutputMode, StreamingQuery, Trigger}
 
-/** Kafka -> Spark Structured Streaming -> MongoDB.
-  * Three streaming queries read the same Kafka topic:
-  *   Q1 product_windows : counts per product in sliding windows (+ HyperLogLog distinct shoppers)
-  *   Q2 heavy_hitters   : most viewed products per window with a Count-Min Sketch
-  *   Q3 stream_metrics  : rows and latency of every micro-batch
-  * A second thread runs the Spark SQL insights (InsightsJob) every minute. */
+// Main streaming job: Kafka -> Spark -> MongoDB
+// Q1 product_windows: counts per product in sliding windows + HyperLogLog
+// Q2 heavy_hitters: top products per window with the Count-Min Sketch
+// Q3 stream_metrics: rows and latency of each micro-batch
+// Another thread runs the Spark SQL insights every minute.
 object StreamingJob {
 
   private def isType(t: String): Column  = col("event_type") === t
   private def countOf(t: String): Column = sum(when(isType(t), 1L).otherwise(0L))
   private def valueOf(t: String): Column = round(sum(when(isType(t), col("price")).otherwise(0.0)), 2)
 
-  /** Q1: per product, 5-minute windows sliding every minute, 2-minute watermark. */
+  // Q1: 5 min windows, slide 1 min, watermark 2 min
   def productWindows(events: DataFrame, cfg: Config): DataFrame =
     events
       .withWatermark("ts", cfg.watermark)
@@ -27,7 +26,7 @@ object StreamingJob {
         countOf("purchase").as("purchases"),
         valueOf("cart").as("cart_value"),
         valueOf("purchase").as("purchase_value"),
-        approx_count_distinct(col("user_id"), cfg.hllRsd).as("users_hll"),  // HyperLogLog++
+        approx_count_distinct(col("user_id"), cfg.hllRsd).as("users_hll"),  // distinct users (HLL)
         max(col("ts")).as("last_event_ts"))
       .select(
         concat_ws("_", col("product_id"), unix_timestamp(col("window.start"))).as("_id"),
@@ -36,7 +35,7 @@ object StreamingJob {
         col("window.end").as("window_end"))
       .drop("window")
 
-  /** Q2: the most viewed products per window, from a fixed-size Count-Min Sketch. */
+  // Q2: top products per window using the CMS
   def heavyHitters(events: DataFrame, cfg: Config): DataFrame = {
     val w   = CountMinSketch.width(cfg.cmsEps)
     val d   = CountMinSketch.depth(cfg.cmsDelta)
@@ -57,7 +56,7 @@ object StreamingJob {
         col("hh.memory_bytes").as("cms_memory_bytes"))
   }
 
-  /** Q3: how many events a micro-batch had and how old they were when written (ms). */
+  // Q3: number of events in the batch and their age in ms
   def batchStats(batch: DataFrame): DataFrame = {
     val nowMs = current_timestamp().cast("double") * 1000
     batch.agg(
@@ -71,8 +70,7 @@ object StreamingJob {
     val spark = SparkSession.builder.appName("ShopFlow-Streaming").getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
     spark.conf.set("spark.sql.shuffle.partitions", "6")
-    // Keep the window state in RocksDB (outside the JVM heap) instead of the default in-memory store,
-    // which ran out of memory with ~100k (product, window) groups.
+    // keep the state in RocksDB (the default store ran out of memory)
     spark.conf.set("spark.sql.streaming.stateStore.providerClass",
       "org.apache.spark.sql.execution.streaming.state.RocksDBStateStoreProvider")
 
@@ -87,7 +85,7 @@ object StreamingJob {
     println(s"[ShopFlow] window=${cfg.window} slide=${cfg.slide} watermark=${cfg.watermark} " +
       s"trigger=${cfg.trigger} cms w=${CountMinSketch.width(cfg.cmsEps)} d=${CountMinSketch.depth(cfg.cmsDelta)}")
 
-    /** Starts one query that writes every micro-batch to a MongoDB collection (upsert by _id). */
+    // starts a query that writes each batch to MongoDB
     def toMongo(df: DataFrame, name: String, mode: OutputMode)(prepare: (DataFrame, Long) => DataFrame) =
       df.writeStream
         .queryName(name)
@@ -109,7 +107,7 @@ object StreamingJob {
         .filter(col("rows") > 0)
     }
 
-    // Every 30 s print one line per query: rows per second in and out, and the size of its state
+    // print the speed and state size of each query every 30 s
     val reporter = new Thread(() => {
       while (true) {
         Thread.sleep(30000)
@@ -123,10 +121,9 @@ object StreamingJob {
     reporter.setDaemon(true)
     reporter.start()
 
-    // Spark SQL insights on a second thread of the same application (one JVM instead of two,
-    // which matters when Docker has only ~4 GB).
+    // run the insights in the same app (saves memory, Docker has only ~4 GB)
     val insights = new Thread(() => {
-      Thread.sleep(60000) // let the first windows arrive
+      Thread.sleep(60000) // wait for the first windows
       while (true) {
         try InsightsJob.runOnce(spark, cfg)
         catch { case e: Exception => println(s"[Insights] skipped: ${e.getMessage}") }

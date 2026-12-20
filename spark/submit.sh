@@ -1,8 +1,8 @@
 #!/bin/bash
-# Runs inside the "spark" container:  docker exec -it shopflow-spark bash /app/submit.sh <Job> [--key value ...]
-#   Job = ProductCatalogJob | StreamingJob | SketchEval
+# Runs a Spark job inside the container, e.g.:
+# docker exec -it shopflow-spark bash /app/submit.sh StreamingJob
 JOB=$1; shift
-# The streaming job holds the window state; the batch jobs need much less memory.
+# the streaming job needs more memory
 case "$JOB" in
   StreamingJob|SketchEval) MEM=1536m ;;
   *)                       MEM=768m ;;

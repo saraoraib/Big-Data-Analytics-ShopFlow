@@ -1,10 +1,10 @@
-# Dashboard colours (streamlit reads this when started from the repository folder)
+# dashboard colours
 [theme]
 base = "light"
-primaryColor = "#4C7DF0"
-backgroundColor = "#F6F8FC"
+primaryColor = "#E64980"
+backgroundColor = "#F3F7FC"
 secondaryBackgroundColor = "#FFFFFF"
-textColor = "#1D2A44"
+textColor = "#13213F"
 
 [browser]
 gatherUsageStats = false

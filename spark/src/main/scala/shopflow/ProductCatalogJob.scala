@@ -4,9 +4,8 @@ import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions._
 import org.apache.spark.sql.types._
 
-/** Batch job (Spark SQL), run once before the demo:
-  * cleans the REES46 sample and writes the product catalogue to MongoDB `products`.
-  *   spark-submit --class shopflow.ProductCatalogJob ... shopflow.jar --input /data/sample.csv */
+// Run once before the demo: cleans the CSV and saves one document per product in MongoDB.
+// submit.sh ProductCatalogJob --input /data/sample.csv
 object ProductCatalogJob {
 
   val csvSchema: StructType = new StructType()
@@ -15,7 +14,7 @@ object ProductCatalogJob {
     .add("category_code", StringType).add("brand", StringType)
     .add("price", DoubleType).add("user_id", LongType).add("user_session", StringType)
 
-  /** Read + clean the raw CSV (shared with SketchEval). */
+  // read and clean the CSV (also used by SketchEval)
   def readClean(spark: SparkSession, path: String): DataFrame =
     spark.read.option("header", "true").schema(csvSchema).csv(path)
       .filter(col("product_id").isNotNull && col("user_id").isNotNull &&
@@ -37,8 +36,8 @@ object ProductCatalogJob {
 
   def buildCatalog(spark: SparkSession, events: DataFrame): DataFrame = {
     events.createOrReplaceTempView("events")
-    // One document per product. Category and brand are EMBEDDED: they are small,
-    // never change for a product and are always read together with it.
+    // one document per product, category and brand are embedded
+    // (small, never change, always read with the product)
     spark.sql(
       """
         |SELECT product_id                                   AS _id,

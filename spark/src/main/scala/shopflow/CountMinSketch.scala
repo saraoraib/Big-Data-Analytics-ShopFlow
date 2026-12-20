@@ -3,14 +3,10 @@ package shopflow
 import org.apache.spark.sql.{Encoder, Encoders}
 import org.apache.spark.sql.expressions.Aggregator
 
-/** Count-Min Sketch (Cormode & Muthukrishnan, 2005) stored as a flat Array[Long] of d rows x w columns.
-  *
-  * Parameters from the accepted error:  w = ceil(e / eps),  d = ceil(ln(1 / delta)).
-  * Guarantee: estimate >= true count, and estimate <= true + eps * N with probability >= 1 - delta,
-  * where N is the total number of items added.
-  *
-  * Row hashes use the Kirsch-Mitzenmacher trick h_i(x) = h1(x) + i * h2(x) (mod w),
-  * with h1/h2 from the SplitMix64 mixer (the dashboard re-implements the same hash in Python). */
+// My Count-Min Sketch. The table has d rows and w columns, stored in one array.
+// w = ceil(e / eps) and d = ceil(ln(1 / delta))
+// The estimate is never smaller than the real count.
+// Hash for row i: h1(x) + i * h2(x) mod w (same hash is used in dashboard/cms.py)
 object CountMinSketch {
 
   def width(eps: Double): Int   = math.ceil(math.E / eps).toInt
@@ -48,22 +44,19 @@ object CountMinSketch {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
-// Spark aggregator: CMS + a small candidate list -> top-K heavy hitters of a group (a window).
-// ---------------------------------------------------------------------------------------------
+// Spark aggregator: builds the sketch for one window and returns the top K products
 
-/** Aggregation buffer: the sketch, the current top candidates (id -> estimate) and the total count. */
+// buffer = the table, the candidate products (id -> estimate) and the total count
 case class CmsBuffer(table: Array[Long], cand: Map[Long, Long], total: Long)
 
 case class HeavyHitter(product_id: Long, est_views: Long)
 
 case class CmsResult(top: Seq[HeavyHitter], total: Long, width: Int, depth: Int, memory_bytes: Long)
 
-/** Memory per window = w*d*8 bytes for the table + O(K) for the candidates,
-  * independent of how many distinct products appear in the window. */
+// memory = w * d * 8 bytes, no matter how many products there are
 class CmsTopKAggregator(w: Int, d: Int, k: Int) extends Aggregator[Long, CmsBuffer, CmsResult] {
 
-  private val maxCand = 4 * k // keep more candidates than K, so a product that grows later is not lost
+  private val maxCand = 4 * k // keep 4K candidates so we do not lose a product that grows later
 
   def zero: CmsBuffer = CmsBuffer(new Array[Long](w * d), Map.empty, 0L)
 

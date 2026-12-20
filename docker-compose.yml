@@ -1,17 +1,16 @@
-# ShopFlow infrastructure: Kafka (KRaft, no ZooKeeper), MongoDB and a Spark container.
-# Start:  docker compose up -d
-# Stop:   docker compose down        (add -v to also delete the MongoDB data)
+# Kafka, MongoDB and Spark for ShopFlow
+# start: docker compose up -d     stop: docker compose down
 services:
   kafka:
     image: apache/kafka:3.8.0
     container_name: shopflow-kafka
     restart: unless-stopped
     ports:
-      - "9092:9092"            # used by the Python producer on your machine
+      - "9092:9092"            # for the producer
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      # Two listeners: one for containers (kafka:29092), one for the host (localhost:9092)
+      # kafka:29092 inside Docker, localhost:9092 from my laptop
       KAFKA_LISTENERS: PLAINTEXT://:29092,PLAINTEXT_HOST://:9092,CONTROLLER://:9093
       KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
@@ -24,14 +23,14 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_LOG_RETENTION_HOURS: 24
-      KAFKA_HEAP_OPTS: "-Xmx512m -Xms256m"   # Docker gets ~4 GB on an 8 GB laptop: keep Kafka small
+      KAFKA_HEAP_OPTS: "-Xmx512m -Xms256m"   # small memory, Docker has ~4 GB
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
       interval: 10s
       timeout: 10s
       retries: 12
 
-  # One-shot container: creates the topic with 3 partitions, then exits.
+  # creates the topic with 3 partitions and stops
   kafka-init:
     image: apache/kafka:3.8.0
     depends_on:
@@ -48,28 +47,28 @@ services:
     image: mongo:7.0
     container_name: shopflow-mongo
     restart: unless-stopped
-    command: ["--wiredTigerCacheSizeGB", "0.25"]   # default would take ~half of Docker's memory
+    command: ["--wiredTigerCacheSizeGB", "0.25"]   # limit MongoDB memory
     ports:
       - "27017:27017"
     volumes:
       - mongo-data:/data/db
-      - ./mongo-init:/docker-entrypoint-initdb.d:ro   # creates collections + indexes on first start
+      - ./mongo-init:/docker-entrypoint-initdb.d:ro   # creates the indexes
 
-  # Spark 3.5.3 / Scala 2.12. It stays idle; we run spark-submit inside it (see README).
+  # Spark container, we run the jobs inside it with submit.sh
   spark:
     image: apache/spark:3.5.3-scala2.12-java17-ubuntu
     container_name: shopflow-spark
     user: root
     command: ["tail", "-f", "/dev/null"]
     ports:
-      - "4040:4040"   # Spark UI of the streaming job
+      - "4040:4040"   # Spark UI
     environment:
       HOME: /root
     volumes:
       - ./spark:/app
       - ./data:/data
       - ./results:/results
-      - ivy-cache:/root/.ivy2   # keeps downloaded --packages between runs
+      - ivy-cache:/root/.ivy2   # keep the downloaded packages
     depends_on:
       - kafka
       - mongo

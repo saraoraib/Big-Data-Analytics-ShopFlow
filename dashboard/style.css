@@ -1,5 +1,4 @@
-/* Dashboard styles (loaded by app.py).
-   Colours: views blue, cart amber, bought green, money not collected red. */
+/* Styles of the dashboard */
 @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800&family=Nunito+Sans:wght@400;600;700&display=swap');
 :root { --ink:#13213F; --paper:#F3F7FC; --muted:#52607A; --line:#DDE5F0;
          --blue:#2F6FED; --yellow:#F5A524; --green:#0CA678; --coral:#F04E4E; }
@@ -11,7 +10,7 @@
 .stApp h2 { margin-top: 1.6rem; }
 [data-testid="stHeader"] { background: transparent; }
 
-/* ---- sidebar: the store remote ---- */
+/* sidebar */
 section[data-testid="stSidebar"] { background: var(--ink); }
 section[data-testid="stSidebar"] h2, section[data-testid="stSidebar"] h3,
 section[data-testid="stSidebar"] p, section[data-testid="stSidebar"] label,
@@ -32,7 +31,7 @@ section[data-testid="stSidebar"] .stButton button[kind="primary"] { background: 
 .sale-on { background: var(--yellow); color: var(--ink) !important; padding: .6rem .8rem; border-radius: 6px;
             font-weight: 600; margin-bottom: .6rem; }
 
-/* ---- hero ---- */
+/* top of the page */
 .status { display: inline-flex; align-items: center; gap: .5rem; font-size: .9rem; color: var(--muted);
            background: white; border: 1px solid var(--line); border-radius: 999px; padding: .25rem .8rem; }
 .status .dot { width: .55rem; height: .55rem; border-radius: 50%; background: var(--green);
@@ -42,7 +41,7 @@ section[data-testid="stSidebar"] .stButton button[kind="primary"] { background: 
                    100% { box-shadow: 0 0 0 0 rgba(31,163,138,0); } }
 @media (prefers-reduced-motion: reduce) { .status .dot { animation: none; } }
 
-/* the price tag: the one loud element */
+/* red price tag */
 .tagrow { display: flex; flex-wrap: wrap; gap: 1.2rem; align-items: stretch; margin-bottom: .6rem; }
 .pricetag { position: relative; background: var(--coral); color: white; padding: 1rem 1.6rem 1rem 2.6rem;
              clip-path: polygon(1.4rem 0, 100% 0, 100% 100%, 1.4rem 100%, 0 50%); min-width: 19rem; }
@@ -54,7 +53,7 @@ section[data-testid="stSidebar"] .stButton button[kind="primary"] { background: 
 .side-figure .big { font-family: 'Poppins', sans-serif; font-weight: 700; font-size: 1.8rem; }
 .side-figure .small { color: var(--muted); font-size: .9rem; }
 
-/* ---- sections ---- */
+/* sections */
 .section-note { color: var(--muted); margin: -.6rem 0 1rem; max-width: 60em; }
 .hot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: .9rem; }
 .hot { background: white; border: 1px solid var(--line); border-left: 6px solid var(--yellow); border-radius: 6px;
@@ -79,7 +78,7 @@ section[data-testid="stSidebar"] .stButton button[kind="primary"] { background: 
 .row .val { text-align: right; font-weight: 700; }
 .row .val small { display: block; color: var(--muted); font-weight: 400; font-size: .78rem; }
 
-/* ---- KPI tiles ---- */
+/* number tiles */
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .9rem; margin: .4rem 0 1rem; }
 .kpi { background: white; border: 1px solid var(--line); border-radius: 8px; padding: .9rem 1.1rem; }
 .kpi .lbl { color: var(--muted); font-size: .92rem; }
@@ -91,13 +90,13 @@ section[data-testid="stSidebar"] .stButton button[kind="primary"] { background: 
 .period { font-family: 'Poppins', sans-serif; font-weight: 700; font-size: 1.15rem; margin: 1rem 0 .1rem; }
 .period span { color: var(--muted); font-family: 'Nunito Sans', sans-serif; font-weight: 400; font-size: .95rem; }
 
-/* ---- "needs your attention" list ---- */
+/* needs your attention */
 .todo { display: grid; grid-template-columns: 2.6rem 1fr auto; gap: .9rem; align-items: center;
          background: white; border: 1px solid var(--line); border-radius: 8px; padding: .8rem 1rem; margin-bottom: .6rem; }
 .todo .ico { width: 2.6rem; height: 2.6rem; border-radius: 50%; display: flex; align-items: center;
               justify-content: center; font-size: 1.25rem; }
 .todo.hot .ico { background: #FFF0D1; } .todo.fix .ico { background: #DCE7FD; } .todo.cart .ico { background: #FDE2E2; }
-/* suggested next step: plain text, not a button */
+/* suggested action (text only) */
 .todo .act { color: var(--muted); font-size: .85rem; text-align: right; white-space: nowrap; }
 .todo .act b { color: var(--ink); }
 .todo .what { font-weight: 700; } .todo .why { color: var(--muted); font-size: .92rem; }
@@ -106,7 +105,7 @@ section[data-testid="stSidebar"] .stButton button[kind="primary"] { background: 
 [role="tab"] { padding: .5rem .7rem !important; }
 
 
-/* ---- page look: light blue-mint page, navy remote, amber actions, soft shadows ---- */
+/* page background, sidebar and shadows */
 .stApp { background: linear-gradient(135deg, #EEF4FF 0%, #F4F8FC 50%, #EAF8F4 100%); }
 section[data-testid="stSidebar"] { background: linear-gradient(180deg, #13213F 0%, #1B2F5A 100%); }
 section[data-testid="stSidebar"] button[role="radio"][aria-checked="true"] { background: #F5A524; border-color: #F5A524; }
@@ -117,7 +116,7 @@ section[data-testid="stSidebar"] .stButton button[kind="primary"] { background: 
 .kpi, .side-figure, .todo, .rows { border-radius: 14px; }
 .pricetag { background: linear-gradient(90deg, #F04E4E, #FF7A45); }
 
-/* ---- pink accent, used lightly: active items and alerts ---- */
+/* pink for active items and alerts */
 :root { --accent:#E64980; --accentT:#FFDEEB; }
 section[data-testid="stSidebar"] button[role="radio"][aria-checked="true"] { background: var(--accent); border-color: var(--accent); }
 section[data-testid="stSidebar"] button[role="radio"][aria-checked="true"] * { color: #FFFFFF !important; }

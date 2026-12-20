@@ -1,12 +1,6 @@
-"""Cut a sample out of the REES46 file (2019-Oct.csv, ~42M rows, ~5 GB).
-
-    python data/make_sample.py --input "C:/Users/you/Downloads/2019-Oct.csv" --rows 2000000 --out data/sample.csv
-    python data/make_sample.py --input "C:/Users/you/Downloads/2019-Oct.csv" --rows 50000   --out data/sample_small.csv
-
-Takes the first N rows (the file is sorted by time, so the sample keeps real sessions and the
-real daily rhythm). Streams line by line, so it needs almost no memory.
-IMPORTANT: never open and re-save the CSV in Excel - it turns the 19-digit category_id into 2.05E+18.
-"""
+# Takes the first N rows of 2019-Oct.csv (the file is sorted by time).
+# Run: python data/make_sample.py --input "path/to/2019-Oct.csv" --rows 2000000 --out data/sample.csv
+# Don't save the CSV in Excel, it breaks the long ids.
 import argparse
 import time
 

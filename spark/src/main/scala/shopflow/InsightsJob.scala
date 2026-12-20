@@ -4,20 +4,19 @@ import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions._
 import org.apache.spark.sql.types._
 
-/** Batch analytics with Spark SQL over the windows the streaming job stored in MongoDB.
-  * StreamingJob calls runOnce() every minute; it rewrites the insight collections the dashboard shows.
-  *
-  * The windows slide every minute, so each event is counted in 5 windows. To get correct totals we
-  * keep only windows that start on a multiple of 5 minutes (10:00, 10:05, ...): they do not overlap. */
+// Spark SQL part: reads the saved windows from MongoDB and calculates the insights.
+// StreamingJob calls runOnce() every minute.
+// Note: windows overlap (each event is in 5 windows), so for totals I only take the windows
+// that start at 10:00, 10:05, 10:10 ... because these do not overlap.
 object InsightsJob {
 
-  // The fields of product_windows that the insights need
+  // columns we need from product_windows
   private val windowSchema = new StructType()
     .add("product_id", LongType).add("window_start", TimestampType).add("window_end", TimestampType)
     .add("views", LongType).add("carts", LongType).add("purchases", LongType)
     .add("cart_value", DoubleType).add("purchase_value", DoubleType)
 
-  // The product catalogue does not change while the stream runs: read it once and keep it in memory.
+  // the product list does not change, so read it once and cache it
   private var productsCache: DataFrame = _
 
   private def products(spark: SparkSession, cfg: Config): DataFrame = {
@@ -30,8 +29,7 @@ object InsightsJob {
 
   def runOnce(spark: SparkSession, cfg: Config): Unit = {
     val t0 = System.currentTimeMillis()
-    // The connector sends this filter to MongoDB, which uses the window_end index:
-    // only the last hour of windows reaches Spark.
+    // only the last hour (MongoDB uses the window_end index for this)
     val lastHour = MongoIO.read(spark, cfg, "product_windows", windowSchema)
       .filter(col("window_end") >= lit(new java.sql.Timestamp(t0 - 60 * 60 * 1000L)))
       .select("product_id", "window_start", "views", "carts", "purchases", "cart_value", "purchase_value")
@@ -44,13 +42,13 @@ object InsightsJob {
     println(s"[Insights] Spark SQL refresh in ${System.currentTimeMillis() - t0} ms")
   }
 
-  /** The Spark SQL part. Input: windows of the last hour + product catalogue. */
+  // the SQL queries
   def compute(spark: SparkSession, windows: DataFrame, productsDf: DataFrame,
               cfg: Config): Map[String, DataFrame] = {
     windows.createOrReplaceTempView("pw")
     productsDf.createOrReplaceTempView("products")
 
-    // Totals per product over the last hour (non-overlapping windows only)
+    // totals per product in the last hour
     spark.sql(
       """
         |SELECT product_id,
@@ -61,8 +59,8 @@ object InsightsJob {
         |GROUP BY product_id
         |""".stripMargin).createOrReplaceTempView("totals")
 
-    // Add category, brand and price from the catalogue.
-    // unconverted = cart value that did not turn into purchases, never below 0 (see README).
+    // join with the product list (category, brand, price)
+    // unconverted = cart value - purchase value, not below 0
     spark.sql(
       """
         |SELECT t.*,
@@ -71,9 +69,9 @@ object InsightsJob {
         |       coalesce(p.brand, 'unknown') AS brand, p.price
         |FROM totals t LEFT JOIN products p ON t.product_id = p.product_id
         |""".stripMargin).createOrReplaceTempView("enriched")
-    spark.catalog.cacheTable("enriched")   // used by the 5 queries below
+    spark.catalog.cacheTable("enriched")   // used by all the queries below
 
-    // (1) Viewed a lot, almost never added to cart
+    // 1) many views, almost no carts
     val lowConversion = spark.sql(
       s"""
         |SELECT product_id AS _id, product_id, brand, category_code, price, views, carts, purchases,
@@ -84,7 +82,7 @@ object InsightsJob {
         |LIMIT 100
         |""".stripMargin)
 
-    // (2) Products with the most cart value not bought
+    // 2) most money left in carts
     val abandoned = spark.sql(
       """
         |SELECT product_id AS _id, product_id, brand, category_code, price, carts, purchases,
@@ -95,7 +93,7 @@ object InsightsJob {
         |LIMIT 100
         |""".stripMargin)
 
-    // (3) Funnel per category or brand: where do shoppers leave?
+    // 3) funnel per category / brand
     def funnel(dim: String) = spark.sql(
       s"""
         |SELECT $dim AS _id, $dim AS name,
@@ -108,7 +106,7 @@ object InsightsJob {
         |LIMIT 30
         |""".stripMargin)
 
-    // (4) One summary document for the dashboard's "last hour" figures
+    // 4) summary for the "last hour" numbers
     val summary = spark.sql(
       """
         |SELECT 'latest' AS _id,

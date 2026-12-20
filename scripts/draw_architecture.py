@@ -1,6 +1,5 @@
-"""Architecture figure for the paper -> paper/figures/fig_architecture.pdf (+ .png)
-    python scripts/draw_architecture.py
-"""
+# Draws the architecture figure of the paper (paper/figures/fig_architecture.pdf)
+# Run: python scripts/draw_architecture.py
 from pathlib import Path
 
 import matplotlib
@@ -55,7 +54,7 @@ arrow(68, 11, 75.5, 19.3, "", style="<|-|>")
 ax.text(69.3, 6.0, "read /\nwrite", fontsize=5.5, style="italic", ha="left")
 arrow(88, 19.2, 88, 15.3, "", style="<|-|>")
 ax.text(89, 16.6, "query +\ncontrol docs", fontsize=5.5, style="italic")
-# control loop: dashboard -> MongoDB control -> producer (dashed)
+# dashed line: dashboard -> MongoDB -> producer
 ax.plot([87.5, 87.5, 8, 8], [3.6, 1.2, 1.2, 19.0], ls="--", lw=0.8, color="#7a3db8")
 ax.add_patch(FancyArrowPatch((8, 17), (8, 19.4), arrowstyle="-|>", mutation_scale=8, color="#7a3db8", lw=0.8))
 ax.text(10, 2.0, "visitor control: replay rate and flash sale (producer reads MongoDB control documents every second)",
@@ -64,6 +63,6 @@ ax.text(10, 2.0, "visitor control: replay rate and flash sale (producer reads Mo
 out = Path("paper/figures")
 out.mkdir(parents=True, exist_ok=True)
 fig.tight_layout(pad=0.1)
-for ext in ("pdf", "png"):
+for ext in ("pdf",):
     fig.savefig(out / f"fig_architecture.{ext}", dpi=250)
 print("wrote", out / "fig_architecture.pdf")

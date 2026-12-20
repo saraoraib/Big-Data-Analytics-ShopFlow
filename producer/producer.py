@@ -1,15 +1,9 @@
-"""Replays the REES46 sample into Kafka as if the events were happening now.
-
-    python producer/producer.py --file data/sample.csv --rate 300
-
-* Each CSV row becomes one JSON message on topic `shop-events`; event_time is replaced by the
-  current time (the original time is kept in `orig_time`).
-* Message key = product_id  -> all events of one product go to the same partition (see README).
-* The rate and pause flag are read from MongoDB (control._id="producer") every second, so the
-  dashboard can change the speed while the system runs.
-* A "flash sale" (control._id="flash_sale", written by the dashboard) injects extra view/cart/
-  purchase events for one product until its end time.
-"""
+# Producer: reads the CSV and sends every row to Kafka as a JSON event.
+# The event time is set to "now" so it looks like a live store (original time is kept in orig_time).
+# Key = product_id, so all events of one product go to the same partition.
+# Every second it reads the rate, pause and flash sale settings from MongoDB (set by the dashboard).
+#
+# Run: python producer/producer.py --file data/sample.csv --rate 300
 import argparse
 import csv
 import json
@@ -38,7 +32,7 @@ if args.rate is not None:
 
 producer = Producer({
     "bootstrap.servers": args.bootstrap,
-    "linger.ms": 20,          # small batches -> high throughput, still low latency
+    "linger.ms": 20,          # send in small batches
     "acks": "1",
     "compression.type": "lz4",
 })
@@ -59,12 +53,12 @@ def send(event: dict):
         try:
             producer.produce(args.topic, value=payload, key=key, on_delivery=on_delivery)
             return
-        except BufferError:          # local queue full -> let it drain
+        except BufferError:          # queue is full, wait a bit
             producer.poll(0.05)
 
 
 def rows_forever():
-    """Yields CSV rows as dicts; starts again at the end of the file (unless --no-loop)."""
+    # read the CSV rows, and start again at the end of the file
     while True:
         with open(args.file, "r", encoding="utf-8", newline="") as f:
             for r in csv.DictReader(f):
@@ -91,7 +85,7 @@ def to_event(r: dict, now_ms: int) -> dict:
 
 
 def flash_events(fs: dict, n_views: int, now_ms: int):
-    """Synthetic shoppers for the flash-sale product."""
+    # fake shoppers for the flash sale product
     p = fs["product"]
     for _ in range(n_views):
         uid = random.randint(600_000_000, 600_200_000)
@@ -110,7 +104,7 @@ def flash_events(fs: dict, n_views: int, now_ms: int):
 def main():
     rows = rows_forever()
     rate, paused, flash = 300.0, False, None
-    tick = 0.05                      # send in 50 ms slices
+    tick = 0.05                      # send every 50 ms
     carry = flash_carry = 0.0
     sent_total = sent_window = 0
     last_ctrl = last_report = last_t = time.time()
@@ -119,7 +113,7 @@ def main():
     try:
         while True:
             t = time.time()
-            # --- read the control documents once per second
+            # read the settings from MongoDB every second
             if t - last_ctrl >= 1.0 or sent_total == 0:
                 c = control.find_one({"_id": "producer"}) or {}
                 rate, paused = float(c.get("rate", rate)), bool(c.get("paused", False))
@@ -129,7 +123,7 @@ def main():
                 last_ctrl = t
 
             now_ms = int(t * 1000)
-            dt, last_t = t - last_t, t          # real elapsed time, so the rate stays right if a slice runs late
+            dt, last_t = t - last_t, t          # real time passed, to keep the rate correct
             if not paused:
                 carry += rate * dt
                 n = int(carry)
@@ -152,7 +146,7 @@ def main():
                     sent_window += 1
             producer.poll(0)
 
-            # --- status for the dashboard, every 2 s
+            # save the status for the dashboard every 2 s
             if t - last_report >= 2.0:
                 actual = sent_window / (t - last_report)
                 control.update_one({"_id": "producer_status"}, {"$set": {

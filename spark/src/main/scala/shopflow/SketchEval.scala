@@ -4,9 +4,9 @@ import java.io.{File, PrintWriter}
 import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions._
 
-/** Offline evaluation of the two sketches against exact answers (paper: "Performance highlights").
-  * Writes results/hll_eval.csv and results/cms_eval.csv; scripts/plot_eval.py draws the figures.
-  *   spark-submit --class shopflow.SketchEval ... shopflow.jar --input /data/sample.csv --out /results */
+// Compares the sketches with the exact counts (for the paper).
+// Writes results/hll_eval.csv, cms_eval.csv and topk_eval.csv
+// submit.sh SketchEval --input /data/sample.csv --out /results
 object SketchEval {
 
   private def timed[T](f: => T): (T, Long) = { val t0 = System.nanoTime(); val r = f; (r, (System.nanoTime() - t0) / 1000000) }
@@ -25,7 +25,7 @@ object SketchEval {
     spark.conf.set("spark.sql.shuffle.partitions", "8")
 
     val events = ProductCatalogJob.readClean(spark, cfg.input)
-      .withColumn("win", window(col("ts"), "5 minutes"))   // same window length as the stream
+      .withColumn("win", window(col("ts"), "5 minutes"))   // same 5 min windows as the stream
       .cache()
     println(s"[SketchEval] events: ${events.count()}")
 
@@ -35,27 +35,26 @@ object SketchEval {
     spark.stop()
   }
 
-  // ------------------------------------------------------------------ HyperLogLog++
-  // Groups = (product, 5-minute window), like the streaming query. HLL++ precision
-  // p = ceil(2 * log2(1.106 / rsd)), m = 2^p registers of 6 bits, standard error ~ 1.04 / sqrt(m).
+  // ---- HyperLogLog: distinct users per (product, window)
+  // p = ceil(2 * log2(1.106 / rsd)), m = 2^p, error ~ 1.04 / sqrt(m)
   def hll(events: DataFrame, cfg: Config): Unit = {
     val (exact, exactMs) = timed {
       val df = events.groupBy("product_id", "win").agg(countDistinct("user_id").as("exact")).cache()
       df.count(); df
     }
-    val exactBytesAvg = exact.agg(avg(col("exact") * 8)).first().getDouble(0) // >= 8 bytes per stored id
+    val exactBytesAvg = exact.agg(avg(col("exact") * 8)).first().getDouble(0) // at least 8 bytes per user id
 
     val rows = Seq(0.01, 0.02, 0.05, 0.1, 0.2).map { rsd =>
       val p     = math.ceil(2.0 * math.log(1.106 / rsd) / math.log(2)).toInt
       val m     = 1 << p
-      val bytes = (m / 10 + 1) * 8              // Spark packs 10 six-bit registers per 64-bit word
+      val bytes = (m / 10 + 1) * 8              // Spark puts 10 registers in one 8-byte word
       val (approx, ms) = timed {
         val df = events.groupBy("product_id", "win").agg(approx_count_distinct("user_id", rsd).as("approx")).cache()
         df.count(); df
       }
       val err = exact.join(approx, Seq("product_id", "win"))
         .withColumn("rel", abs(col("approx") - col("exact")) / col("exact"))
-      // small groups are counted almost exactly by HLL++ (sparse mode), so also report groups >= 50 users
+      // small groups are almost exact, so also check groups with 50+ users
       val all = err.agg(avg("rel"), expr("percentile_approx(rel, 0.95)"), max("rel"), count(lit(1))).first()
       val big = err.filter(col("exact") >= 50)
         .agg(avg("rel"), expr("percentile_approx(rel, 0.95)"), count(lit(1))).first()
@@ -69,8 +68,7 @@ object SketchEval {
       "mean_rel_err_ge50,p95_rel_err_ge50,groups_ge50,approx_ms,exact_ms,exact_bytes_per_group", rows)
   }
 
-  // ------------------------------------------------------------------ Count-Min Sketch
-  // Views per product over the whole sample. w = ceil(e/eps), d = ceil(ln(1/delta)).
+  // ---- Count-Min Sketch: views per product in the whole sample
   def cms(events: DataFrame, cfg: Config): Unit = {
     val spark = events.sparkSession
     import spark.implicits._
@@ -81,12 +79,12 @@ object SketchEval {
     val exact      = exactArr.toMap
     val trueTop10  = exactArr.sortBy(-_._2).take(10).map(_._1).toSet
     val trueTop100 = exactArr.sortBy(-_._2).take(100)
-    val exactBytes = exact.size.toLong * 16 // >= 16 bytes per (id, count) pair, real hash maps use 3-5x more
+    val exactBytes = exact.size.toLong * 16 // at least 16 bytes per (id, count)
     val delta = cfg.cmsDelta
 
     val rows = Seq(0.05, 0.01, 0.005, 0.002, 0.001, 0.0005).flatMap { eps =>
       val w = CountMinSketch.width(eps); val d = CountMinSketch.depth(delta)
-      // build one sketch per partition, then merge: this is how the sketch scales out
+      // one sketch per partition, then merge them
       val (table, ms) = timed {
         views.mapPartitions { it =>
           val t = new Array[Long](w * d); it.foreach(x => CountMinSketch.add(t, w, d, x)); Iterator(t)
@@ -94,7 +92,7 @@ object SketchEval {
       }
       val ours = metrics(exact, trueTop10, trueTop100, n, eps, id => CountMinSketch.estimate(table, w, d, id))
 
-      // Spark's built-in sketch with the same eps (its width is ceil(2/eps), depth from confidence)
+      // Spark's own sketch with the same eps, to compare
       val (sk, sparkMs) = timed(views.toDF("product_id").stat.countMinSketch("product_id", eps, 1 - delta, 42))
       val spk = metrics(exact, trueTop10, trueTop100, n, eps, id => sk.estimateCount(id))
       val spkBytes = { val bo = new java.io.ByteArrayOutputStream(); sk.writeTo(bo); bo.size() }
@@ -109,13 +107,11 @@ object SketchEval {
       "top10_recall,exact_memory_bytes,exact_ms,total_views", rows)
   }
 
-  // ------------------------------------------------------------------ Top-K from the streaming aggregator
-  // The CMS bounds the error of each COUNT; it does not guarantee that the bounded candidate list
-  // (4K items) keeps every true top-K product. So we run the exact aggregator used in the stream
-  // (CmsTopKAggregator) on every 5-minute window and measure recall@K against the exact top-K.
+  // ---- Top-K recall: run the same aggregator as the stream on each 5 min window
+  // and check how many of the real top K products it found
   def topK(events: DataFrame, cfg: Config): Unit = {
     val views = events.filter(col("event_type") === "view").cache()
-    // exact top-K per window
+    // real top K per window
     val exactTop = views.groupBy("win", "product_id").count()
       .withColumn("rk", row_number().over(org.apache.spark.sql.expressions.Window
         .partitionBy("win").orderBy(desc("count"), col("product_id"))))
@@ -127,7 +123,7 @@ object SketchEval {
           .select(col("win"), col("hh.top.product_id").as("ids")).cache()
         df.count(); df
       }
-      // ties: any product whose exact count equals the K-th count is an equally correct answer
+      // ties: products with the same count as the K-th one also count as correct
       val kth   = exactTop.filter(col("rk") === k).select(col("win"), col("count").as("kth"))
       val truth = exactTop.join(kth, "win").filter(col("count") >= col("kth"))
         .groupBy("win").agg(collect_set("product_id").as("truth"))
@@ -144,7 +140,7 @@ object SketchEval {
       "eps,k,candidates,width,depth,mean_recall,min_recall,share_windows_perfect,windows,ms", rows)
   }
 
-  /** mean/max absolute error over all products, share within eps*N, relative error on the top 100, top-10 recall */
+  // error numbers for one sketch
   private def metrics(exact: Map[Long, Long], top10: Set[Long], top100: Array[(Long, Long)],
                       n: Long, eps: Double, est: Long => Long): Seq[String] = {
     val errs  = exact.iterator.map { case (id, c) => est(id) - c }.toArray

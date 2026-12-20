@@ -1,7 +1,7 @@
 package shopflow
 
-/** All settings in one place. Any value can be changed on the command line with `--name value`,
-  * for example:  submit.sh StreamingJob --window "10 minutes" */
+// All the settings of the project.
+// You can change any of them when running a job, e.g. --window "10 minutes"
 case class Config(
     kafka: String           = "kafka:29092",
     topic: String           = "shop-events",
@@ -15,20 +15,20 @@ case class Config(
     watermark: String       = "2 minutes",
     trigger: String         = "5 seconds",
     // probabilistic data structures
-    hllRsd: Double          = 0.05,   // HyperLogLog target error -> p = 9, 512 registers, 416 B per group
-    cmsEps: Double          = 0.001,  // Count-Min Sketch error (share of the window's views)
-    cmsDelta: Double        = 0.01,   // Count-Min Sketch failure probability
-    topK: Int               = 20,     // most viewed products kept per window
+    hllRsd: Double          = 0.05,   // HLL error 5% (p = 9, 416 bytes)
+    cmsEps: Double          = 0.001,  // CMS error
+    cmsDelta: Double        = 0.01,   // CMS failure probability
+    topK: Int               = 20,     // top products per window
     // batch jobs
     input: String           = "/data/sample.csv",
     out: String             = "/results",
-    insightsSeconds: Int    = 60,     // how often the Spark SQL insights run
-    minViews: Int           = 20      // a product needs this many views to count as "low conversion"
+    insightsSeconds: Int    = 60,     // run the insights every 60 s
+    minViews: Int           = 20      // min views for "low conversion"
 )
 
 object Config {
   def fromArgs(args: Array[String]): Config = {
-    // "--window 10 minutes" style pairs -> Map("window" -> "10 minutes")
+    // turn "--window 10 minutes" into Map("window" -> "10 minutes")
     val kv = args.grouped(2).collect { case Array(k, v) if k.startsWith("--") => k.drop(2) -> v }.toMap
     val d  = Config()
     def get(k: String, default: String) = kv.getOrElse(k, default)

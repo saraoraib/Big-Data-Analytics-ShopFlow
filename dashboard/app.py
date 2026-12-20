@@ -1,11 +1,7 @@
-"""ShopFlow dashboard - the store owner's live view.
-
-    streamlit run dashboard/app.py
-
-Reads everything from MongoDB. The sidebar ("Store remote") changes what the running system does:
-traffic speed and pause (read by the producer), a flash sale (the producer injects events),
-and the alert limits. The "How it works" tab shows the sketches and the pipeline's speed. Styles are in style.css.
-"""
+# ShopFlow dashboard (Streamlit). It reads everything from MongoDB.
+# The sidebar controls the producer: number of visitors, close the shop, flash sale.
+# The styles are in style.css.
+# Run: python -m streamlit run dashboard/app.py
 import html
 import sys
 from datetime import datetime, timedelta, timezone
@@ -23,10 +19,10 @@ import cms  # noqa: E402
 MONGO_URI = "mongodb://localhost:27017"
 DB_NAME = "shopflow"
 REFRESH = "3s"
-MIN_BASE_WINDOWS = 1          # earlier 5-minute periods needed before trending alerts start (1 = 5 minutes)
+MIN_BASE_WINDOWS = 1          # alerts start after 5 minutes
 TRAFFIC = {"Quiet": 100, "Normal": 300, "Busy": 1000, "Rush hour": 3000}
 
-# Palette: views blue -> cart amber -> bought green; red = money not collected.
+# colours: views blue, carts amber, orders green, money not bought red
 INK, PAPER, MUTED, LINE = "#13213F", "#F3F7FC", "#52607A", "#DDE5F0"
 BLUE, YELLOW, GREEN, CORAL = "#2F6FED", "#F5A524", "#0CA678", "#F04E4E"
 
@@ -35,9 +31,7 @@ st.markdown(f"<style>{(Path(__file__).parent / 'style.css').read_text()}</style>
 
 
 
-# =====================================================================================
-# Data helpers
-# =====================================================================================
+# ----- Data helpers -----
 @st.cache_resource
 def get_db():
     return MongoClient(MONGO_URI, serverSelectionTimeoutMS=3000)[DB_NAME]
@@ -51,13 +45,8 @@ def utcnow():
 
 
 def current_window_end():
-    """End of the window that covers the last 5 minutes.
-
-    Windows are 5 minutes long and start every minute, so an event at 14:03:20 belongs to the windows
-    ending 14:04, 14:05, 14:06, 14:07 and 14:08. The window ending at the NEXT full minute (14:04 here,
-    covering 13:59-14:04) is the only one that holds a full 5 minutes up to now; the windows ending
-    later exist too but hold only the last 1-4 minutes, so they would understate every count.
-    Falls back to the newest window at or before that time if the stream is behind."""
+    # the window that covers the last full 5 minutes = the one ending at the next full minute
+    # (e.g. at 14:03:20 it is 13:59-14:04, the later windows are not full yet)
     target = utcnow().replace(second=0, microsecond=0) + timedelta(minutes=1)
     doc = db.product_windows.find_one({"window_end": {"$lte": target}}, {"window_end": 1},
                                       sort=[("window_end", -1)])
@@ -71,7 +60,7 @@ def product_info(ids):
 
 
 def nice_name(p: dict | None, pid) -> tuple[str, str]:
-    """('Samsung smartphone', '#1004648 · $250') - readable product name for the owner."""
+    # e.g. ('Samsung smartphone', '#1004648, $250')
     if not p:
         return f"Product {pid}", f"#{pid}"
     brand = p.get("brand") or "unknown"
@@ -91,9 +80,7 @@ def active_flash():
     return fs if fs.get("active") and fs.get("until") and fs["until"] > utcnow() else None
 
 
-# =====================================================================================
-# Sidebar: the store remote
-# =====================================================================================
+# ----- Sidebar: the store remote -----
 ctrl = db.control.find_one({"_id": "producer"}) or {"rate": 300, "paused": False}
 
 with st.sidebar:
@@ -165,11 +152,9 @@ with st.sidebar:
 
 
 
-# =====================================================================================
-# Shared queries
-# =====================================================================================
+# ----- Shared queries -----
 def window_totals(ends):
-    """Store-wide totals of the given windows (one MongoDB aggregation, uses the window_end index)."""
+    # totals of the whole store for these windows
     rows = db.product_windows.aggregate([
         {"$match": {"window_end": {"$in": list(ends)}}},
         {"$group": {"_id": "$window_end", "views": {"$sum": "$views"}, "carts": {"$sum": "$carts"},
@@ -179,8 +164,7 @@ def window_totals(ends):
 
 
 def trending():
-    """Products with many more views in the last 5 minutes than in the previous 30 minutes.
-    Returns (table, number of earlier windows available)."""
+    # products with many more views now than in the previous 30 minutes
     cur_end = current_window_end()
     if cur_end is None:
         return pd.DataFrame(), 0
@@ -225,9 +209,7 @@ def status_pill():
                     'producer and the streaming job</span>', unsafe_allow_html=True)
 
 
-# =====================================================================================
-# Page
-# =====================================================================================
+# ----- Page -----
 st.markdown("# 🏷️ ShopFlow")
 st.fragment(run_every=REFRESH)(status_pill)()
 
@@ -235,9 +217,7 @@ tab_now, tab_hot, tab_fix, tab_carts, tab_cats, tab_tech = st.tabs([
     "Overview", "Selling fast", "Products to fix", "Unpaid carts", "Categories & brands", "How it works"])
 
 
-# -------------------------------------------------------------------------------------
-# Overview: the last 5 minutes, the last hour, and what needs attention
-# -------------------------------------------------------------------------------------
+# ----- Overview: the last 5 minutes, the last hour, and what needs attention -----
 @st.fragment(run_every="5s")
 def overview():
     cur_end = current_window_end()
@@ -278,7 +258,7 @@ def overview():
        <div class="small">orders per 100 product views</div></div>
 </div>""", unsafe_allow_html=True)
 
-    # activity over the last hour: non-overlapping 5-minute windows
+    # last hour, one point per 5 minutes
     ends = [cur_end - timedelta(minutes=5 * k) for k in range(12)]
     series = pd.DataFrame([{"time": e, "Product views": r["views"], "Orders": r["orders"],
                             "Revenue": r["revenue"]} for e, r in window_totals(ends).items()])
@@ -335,9 +315,7 @@ with tab_now:
     overview()
 
 
-# -------------------------------------------------------------------------------------
-# Selling fast
-# -------------------------------------------------------------------------------------
+# ----- Selling fast -----
 @st.fragment(run_every=REFRESH)
 def selling_fast():
     st.markdown('<p class="section-note">Products getting many more views in the last 5 minutes than in the '
@@ -374,9 +352,7 @@ with tab_hot:
     selling_fast()
 
 
-# -------------------------------------------------------------------------------------
-# Products to fix: many views, few add-to-carts
-# -------------------------------------------------------------------------------------
+# ----- Products to fix: many views, few add-to-carts -----
 @st.fragment(run_every="10s")
 def products_to_fix():
     st.markdown('<p class="section-note">Products that many shoppers opened in the last hour but almost nobody '
@@ -405,9 +381,7 @@ with tab_fix:
     products_to_fix()
 
 
-# -------------------------------------------------------------------------------------
-# Unpaid carts
-# -------------------------------------------------------------------------------------
+# ----- Unpaid carts -----
 @st.fragment(run_every="10s")
 def unpaid_carts():
     summ = db.insight_summary.find_one({"_id": "latest"}) or {}
@@ -442,9 +416,7 @@ with tab_carts:
     unpaid_carts()
 
 
-# -------------------------------------------------------------------------------------
-# Categories & brands
-# -------------------------------------------------------------------------------------
+# ----- Categories & brands -----
 @st.fragment(run_every="10s")
 def categories():
     cat = pd.DataFrame(list(db.funnel_category.find({"views": {"$gte": 100}})))
@@ -503,9 +475,7 @@ with tab_cats:
     categories()
 
 
-# -------------------------------------------------------------------------------------
-# How it works (for the course demo): sketches and pipeline health
-# -------------------------------------------------------------------------------------
+# ----- How it works: sketch lab and pipeline health -----
 with tab_tech:
     tab_sketch, tab_health = st.tabs(["Sketch lab", "Pipeline health"])
 with tab_sketch:
@@ -537,7 +507,7 @@ def sketch_lab(w: int, d: int):
     true_top = set(ids[np.argsort(-exact)[:10]])
     est_top = set(ids[np.argsort(-est)[:10]])
     sketch_kb = w * d * 8 / 1024
-    exact_kb = n_items * 16 / 1024          # lower bound: 8-byte id + 8-byte counter per product
+    exact_kb = n_items * 16 / 1024          # at least 16 bytes per product
 
     st.markdown(f"#### Count-Min Sketch on the current window ({n_total:,} views, {n_items:,} products)")
     c = st.columns(5)
@@ -573,8 +543,7 @@ def sketch_lab(w: int, d: int):
                       "exact views. A small negative value means the two were saved a few seconds apart.")
         right.dataframe(t[["product", "est_views", "exact_views", "over_count"]], hide_index=True,
                         width="stretch", height=300)
-        # The CMS bounds each count; it does not promise that the bounded candidate list holds every
-        # true top product. Recall: how many of the exact top-10 (ties included) the stream returned.
+        # recall: how many of the real top 10 are in the sketch's top 10
         k = min(10, len(exact))
         kth = np.sort(exact)[::-1][k - 1]
         truth = set(ids[exact >= kth].tolist())

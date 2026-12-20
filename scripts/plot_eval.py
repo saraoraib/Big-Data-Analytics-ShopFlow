@@ -1,9 +1,5 @@
-"""Draws the Count-Min Sketch figure of the paper from results/cms_eval.csv.
-
-    python scripts/plot_eval.py          -> paper/figures/fig_cms.pdf (+ .png)
-
-The HyperLogLog, top-K and latency results are shown as tables in the paper (numbers from results/*.csv).
-"""
+# Draws the Count-Min Sketch figure of the paper from results/cms_eval.csv
+# Run: python scripts/plot_eval.py
 from pathlib import Path
 
 import matplotlib
@@ -35,6 +31,6 @@ ax.set_xlabel("sketch memory (KB, log)")
 ax.set_ylabel("mean over-count (views)")
 ax.legend(frameon=False, fontsize=6)
 fig.tight_layout()
-for ext in ("pdf", "png"):
+for ext in ("pdf",):
     fig.savefig(out / f"fig_cms.{ext}", dpi=200)
 print("wrote", out / "fig_cms.pdf")

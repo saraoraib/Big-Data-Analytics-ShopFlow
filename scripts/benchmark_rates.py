@@ -1,10 +1,6 @@
-"""Throughput and end-to-end latency at several input rates (paper: Performance highlights).
-
-Needs the whole system running (producer, StreamingJob). For each rate it sets the producer
-speed through MongoDB, waits for the pipeline to settle, then reads the per-batch metrics.
-
-    python scripts/benchmark_rates.py --rates 300 1000 3000 --warmup 40 --measure 90
-"""
+# Speed test: for each rate, set the producer speed, wait, then read the batch metrics from MongoDB.
+# The producer and the StreamingJob must be running.
+# Run: python scripts/benchmark_rates.py --rates 300 1000 3000
 import argparse
 import csv
 import time
