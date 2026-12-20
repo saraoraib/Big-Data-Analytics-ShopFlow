@@ -44,6 +44,12 @@ def utcnow():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def local(dt):
+    # MongoDB times are UTC, show them in the computer's local time (Palestine time on my laptop)
+    dt = pd.Timestamp(dt).to_pydatetime()
+    return dt.replace(tzinfo=timezone.utc).astimezone().replace(tzinfo=None)
+
+
 def current_window_end():
     # the window that covers the last full 5 minutes = the one ending at the next full minute
     # (e.g. at 14:03:20 it is 13:59-14:04, the later windows are not full yet)
@@ -112,7 +118,7 @@ with st.sidebar:
     if flash:
         name, ref = nice_name(flash["product"], flash["product"]["product_id"])
         st.markdown(f'<div class="sale-on">On now: {esc(name)} ({esc(ref)}), until '
-                    f'{flash["until"]:%H:%M} UTC</div>', unsafe_allow_html=True)
+                    f'{local(flash["until"]):%H:%M}</div>', unsafe_allow_html=True)
         if st.button("End the flash sale"):
             db.control.update_one({"_id": "flash_sale"}, {"$set": {"active": False}})
             st.rerun()
@@ -213,8 +219,9 @@ def status_pill():
 st.markdown("# 🏷️ ShopFlow")
 st.fragment(run_every=REFRESH)(status_pill)()
 
-tab_now, tab_hot, tab_fix, tab_carts, tab_cats, tab_tech = st.tabs([
-    "Overview", "Selling fast", "Products to fix", "Unpaid carts", "Categories & brands", "How it works"])
+tab_now, tab_hot, tab_fix, tab_carts, tab_cats, tab_find, tab_tech = st.tabs([
+    "Overview", "Selling fast", "Products to fix", "Unpaid carts", "Categories & brands", "Find a product",
+    "How it works"])
 
 
 # ----- Overview: the last 5 minutes, the last hour, and what needs attention -----
@@ -234,8 +241,8 @@ def overview():
         return (f'<div class="kpi {cls}" title="{esc(tip)}"><div class="lbl">{label}</div>'
                 f'<div class="val">{val}</div>{change(v, b)}</div>')
 
-    st.markdown(f'<div class="period">Last 5 minutes <span>{cur_end - timedelta(minutes=5):%H:%M}–'
-                f'{cur_end:%H:%M} UTC</span></div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="period">Last 5 minutes <span>{local(cur_end - timedelta(minutes=5)):%H:%M}–'
+                f'{local(cur_end):%H:%M}</span></div>', unsafe_allow_html=True)
     st.markdown('<div class="kpis">'
                 + tile("view", "Product views", "views", tip="Times a product page was opened")
                 + tile("cart", "Added to cart", "carts", tip="Add-to-cart clicks")
@@ -260,7 +267,7 @@ def overview():
 
     # last hour, one point per 5 minutes
     ends = [cur_end - timedelta(minutes=5 * k) for k in range(12)]
-    series = pd.DataFrame([{"time": e, "Product views": r["views"], "Orders": r["orders"],
+    series = pd.DataFrame([{"time": local(e), "Product views": r["views"], "Orders": r["orders"],
                             "Revenue": r["revenue"]} for e, r in window_totals(ends).items()])
     left, right = st.columns([1.35, 1], gap="large")
     with left:
@@ -475,6 +482,62 @@ with tab_cats:
     categories()
 
 
+# ----- Find a product: one product in the last hour -----
+@st.fragment(run_every="10s")
+def find_product():
+    since = utcnow() - timedelta(hours=1)
+    # the 200 most viewed products of the last hour, for the list
+    top = list(db.product_windows.aggregate([
+        {"$match": {"window_end": {"$gte": since}}},
+        {"$group": {"_id": "$product_id", "views": {"$sum": "$views"}}},
+        {"$sort": {"views": -1}}, {"$limit": 200}]))
+    if not top:
+        st.markdown('<div class="calm">No shoppers in the last hour yet.</div>', unsafe_allow_html=True)
+        return
+    info = product_info([t["_id"] for t in top])
+    names = {f'{nice_name(info.get(t["_id"]), t["_id"])[0]} #{t["_id"]}': t["_id"] for t in top}
+    left, right = st.columns([2, 1])
+    choice = left.selectbox("Product (most viewed in the last hour)", list(names), key="find_choice")
+    typed = right.text_input("or type a product id", key="find_id").strip()
+    pid = int(typed) if typed.isdigit() else names[choice]
+
+    # this query uses the index {product_id: 1, window_end: -1}
+    rows = pd.DataFrame(list(db.product_windows.find(
+        {"product_id": pid, "window_end": {"$gte": since}},
+        {"window_start": 1, "window_end": 1, "views": 1, "carts": 1, "purchases": 1,
+         "purchase_value": 1, "users_hll": 1}).sort("window_end", 1)))
+    if rows.empty:
+        st.markdown(f'<div class="calm">No activity for product #{pid} in the last hour.</div>',
+                    unsafe_allow_html=True)
+        return
+    # only windows starting at :00, :05, :10 ... so nothing is counted twice
+    full = rows[rows.window_start.dt.minute % 5 == 0].copy()
+    rows = full if not full.empty else rows.tail(1).copy()   # at the start there may be no full window yet
+    name, ref = nice_name(product_info([pid]).get(pid), pid)
+    st.markdown(f"#### {esc(name)} <span style='font-weight:400;font-size:1rem'>{esc(ref)}</span>",
+                unsafe_allow_html=True)
+    c = st.columns(5)
+    c[0].metric("Views", f"{int(rows.views.sum()):,}")
+    c[1].metric("Added to cart", f"{int(rows.carts.sum()):,}")
+    c[2].metric("Orders", f"{int(rows.purchases.sum()):,}")
+    c[3].metric("Revenue", f"${rows.purchase_value.sum():,.0f}")
+    c[4].metric("Different shoppers (last 5 min)", f"{int(rows.users_hll.iloc[-1]):,}")
+    rows["time"] = rows.window_end.map(local)
+    long = rows.melt(id_vars="time", value_vars=["views", "carts", "purchases"], var_name="action",
+                     value_name="count")
+    st.altair_chart(alt.Chart(long).mark_line(point=True, strokeWidth=3).encode(
+        x=alt.X("time:T", title=None, axis=alt.Axis(format="%H:%M")),
+        y=alt.Y("count:Q", title="per 5 minutes"),
+        color=alt.Color("action:N", title=None, scale=alt.Scale(domain=["views", "carts", "purchases"],
+                                                                 range=[BLUE, YELLOW, GREEN]),
+                        legend=alt.Legend(orient="top"))).properties(height=280), use_container_width=True)
+    st.caption("Last hour, one point per 5 minutes.")
+
+
+with tab_find:
+    find_product()
+
+
 # ----- How it works: sketch lab and pipeline health -----
 with tab_tech:
     tab_sketch, tab_health = st.tabs(["Sketch lab", "Pipeline health"])
@@ -572,6 +635,7 @@ def health():
     if m.empty:
         st.info("No micro-batches in the last 15 minutes.")
         return
+    m["written_at"] = m.written_at.map(local)
     trig = float(str(m.trigger.iloc[-1]).split()[0]) if "trigger" in m else 5.0
     m["events per second"] = m.rows / trig
     m["average"] = m.latency_avg_ms / 1000
