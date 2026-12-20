@@ -1,0 +1,240 @@
+% ShopFlow demo paper - ACM sigconf, 4 pages + references.
+% Compile: pdflatex main && bibtex main && pdflatex main && pdflatex main  (or upload the paper/ folder to Overleaf)
+% Figures are in paper/figures/.
+\documentclass[sigconf,nonacm]{acmart}
+\usepackage{booktabs}
+\newcommand{\co}[1]{\textcircled{\small #1}}
+
+\begin{document}
+\sloppy
+\title{ShopFlow: Real-Time Customer Behavior Insights for Online Stores}
+
+\author{Sara Oraib Hamarsheh}
+\affiliation{\institution{An-Najah National University}\city{Nablus}\country{Palestine}}
+\email{saraoraib6@gmail.com}
+
+\begin{abstract}
+Store owners usually read yesterday's report, too late to act on a sudden rush or an item nobody buys. ShopFlow turns a store's click stream into live answers:
+which products are selling fast, which attract views but no orders, how much cart value is not
+converted to sales, and where shoppers leave the funnel per category and brand. Events flow through
+Kafka into Spark Structured Streaming, which keeps 5-minute sliding windows per product, estimates
+distinct shoppers with HyperLogLog and the most viewed products with a 106\,KB Count-Min Sketch, and
+writes to MongoDB, where Spark SQL computes the insights. On a laptop the pipeline sustains about
+2{,}600 events/s with a median latency under 4\,s, and the sketch recovers 99.6\% of each window's
+top-10 products. Visitors play the store owner: they start a flash sale, change the visitor rate and shrink
+the sketch to see what saving memory costs in accuracy.
+Code: \url{https://github.com/saraoraib/ShopFlow}
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}
+A mid-size online store records thousands of clicks per minute; the REES46 multi-category store
+logged about 42 million events in October 2019 alone~\cite{rees46}, about 16 events per second on
+average and several times more at peak hours. A daily report tells the owner what went wrong
+yesterday, but her questions need answers within seconds: which item is suddenly trending and may
+run out of stock? Which product attracts views but no orders, hinting at a price or photo problem?
+How much cart value is not turning into sales right now?
+
+Answering these per product, over a catalogue of 81{,}476 products in our sample, needs stateful
+stream processing with bounded memory per window. ShopFlow combines Kafka, Spark Structured
+Streaming, Spark SQL, two probabilistic data structures and MongoDB behind an owner-facing dashboard.
+Our contributions are:
+\begin{itemize}
+\item an end-to-end, reproducible pipeline (one \texttt{docker compose} file) that replays real
+      e-commerce events as a live stream and keeps per-product funnels in sliding windows;
+\item a Count-Min Sketch with a top-$K$ candidate list, sized from the target error, that runs inside
+      the windowed query and is compared with exact counts on error, memory and time;
+\item a dashboard with a control loop: the visitor changes the store's traffic, starts flash sales
+      and resizes the sketch, and sees the effect within seconds.
+\end{itemize}
+
+\section{System Overview}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{figures/fig_architecture.pdf}
+  \caption{ShopFlow architecture. Numbers match the text. The dashed line is the control loop: the
+  dashboard writes control documents to MongoDB that the producer reads every second.}
+  \label{fig:arch}
+\end{figure*}
+Figure~\ref{fig:arch} shows the pipeline. Its components are:
+\begin{itemize}
+\item \textbf{(1) Producer.} A Python producer replays a 2-million-event sample of REES46 (view,
+cart and purchase events with product, category, brand, price, user and session). It stamps each
+event with the current time, keeping the original time in a separate field, so the stream behaves
+like a live store. It reads its rate, pause flag and flash sales from MongoDB every second.
+\item \textbf{(2) Kafka.} Events are JSON records on topic \texttt{shop-events} with 3 partitions,
+keyed by \texttt{product\_id}, the same key the windowed aggregation groups by. All events of one
+product reach one partition in order, and hashing 81k product ids spreads the load evenly
+(527{,}647 / 532{,}672 / 547{,}027 messages per partition after the run, at most 3.7\% apart). Keying by session would spread even better
+but split each product across partitions; the price of our choice is that a flash sale makes one
+partition hot.
+\item \textbf{(3) Streaming.} One Spark Structured Streaming application~\cite{armbrust2018structured},
+written in Scala, runs three queries on the topic (Section~\ref{sec:tech}). Its state is kept in
+RocksDB and its Kafka offsets in the checkpoint.
+\item \textbf{(4) MongoDB.} Results are upserted through the MongoDB Spark Connector.
+\texttt{products} embeds category and brand, which are small, fixed and always read with the product;
+\texttt{product\_windows} holds one document per (product, window) and references the product by id,
+so catalogue fields are not copied into tens of thousands of window documents. The index
+\texttt{\{window\_end:-1\}} serves every dashboard query on the latest windows, and
+\texttt{\{product\_id:1, window\_end:-1\}} serves a product's history.
+\item \textbf{(5) Spark SQL.} Every 60\,s a batch job~\cite{armbrust2015sparksql} pushes a filter for
+the last hour down to MongoDB, joins the windows with the catalogue and rewrites four insight
+collections: low conversion, unconverted cart value, and funnels per category and per brand.
+\item \textbf{(6) Dashboard.} A Streamlit app reads only MongoDB and offers the controls of
+Section~\ref{sec:demo}.
+\end{itemize}
+
+\section{Key Techniques}\label{sec:tech}
+\textbf{Windows.} Query~1 groups events by product in windows of 5\,min sliding every 1\,min, with a
+2-minute watermark, \emph{update} output mode and a 5\,s trigger. Five minutes hold enough events
+for a stable view-to-cart ratio, the 1-minute slide refreshes alerts every minute, and the watermark
+tolerates short producer pauses while bounding the state to 7 open windows per product. The sink is
+\texttt{foreachBatch} with an upsert on \texttt{\_id = product\_windowStart}, so a replay after a
+failure is idempotent. Because the windows overlap, Spark SQL sums only windows that start on a
+multiple of 5 minutes, which tile time without double counting. Query~2 keeps the Count-Min Sketch per
+window and Query~3 records rows and event age per micro-batch.
+
+\textbf{HyperLogLog.} Distinct shoppers per (product, window) use HLL++~\cite{flajolet2007hll,heule2013hll}
+(\texttt{approx\_count\_distinct}). Spark's HLL++ is always dense, so its memory is paid per group:
+our first choice of 2\% error ($p=12$, 3.3\,KB per group) grew the state to 540\,MB and crashed the
+driver. We therefore set the target error to 5\%: $p=\lceil 2\log_2(1.106/0.05)\rceil=9$, $m=512$
+registers, standard error $1.04/\sqrt{512}=4.6\%$ and 416\,B per group. The state fell to 49\,MB.
+
+\textbf{Count-Min Sketch.} The most viewed products per window come from our own Count-Min
+Sketch~\cite{cormode2005cms}, a Spark \texttt{Aggregator} inside the windowed query, plus a candidate
+list of the $4K$ items with the highest estimates, in the spirit of Space-Saving~\cite{metwally2005spacesaving}.
+Accepting an over-count of at most $\varepsilon=0.1\%$ of the window's views with probability
+$1-\delta=99\%$ gives width $w=\lceil e/\varepsilon\rceil=2719$ and depth $d=\lceil\ln(1/\delta)\rceil=5$:
+13{,}595 counters or 106\,KB per window, independent of the number of products. Rows hash with
+$h_i(x)=h_1(x)+i\,h_2(x) \bmod w$ on SplitMix64. The sketch bounds each count's error, but a bounded
+candidate list may still miss a true top-$K$ item, so we measure recall@$K$ separately.
+
+\textbf{Unconverted cart value.} Per product and hour we subtract purchase value from add-to-cart
+value. Carts and purchases are not matched by session, so this estimates cart value not converted to
+sales rather than counting abandoned carts. The difference is floored at zero per product before
+summing, because many REES46 purchases have no cart event and would otherwise cancel other products'
+carts.
+
+\section{Performance Highlights}
+All numbers come from the 2M-event sample (1{,}936{,}686 views) on a laptop with 8 cores and 7.8\,GB
+RAM, Docker limited to 3.7\,GB and Spark in local mode. The scripts that produce them are in the
+repository.
+
+\begin{table}[t]
+  \caption{Sketches vs exact, at the parameters used in the system.}
+  \label{tab:pds}
+  \small
+  \begin{tabular}{@{}lrr@{}}
+  \toprule
+   & \textbf{Approximate} & \textbf{Exact} \\
+  \midrule
+  \multicolumn{3}{@{}l}{\emph{CMS, $\varepsilon=0.001$, $\delta=0.01$, all views}} \\
+  memory & 106\,KB & $\ge$1.27\,MB \\
+  build time & 307\,ms & 1{,}274\,ms \\
+  mean / max over-count & 265 / 1{,}263 views & 0 \\
+  counts within $\varepsilon N$ & 100\% & -- \\
+  recall@10 / @20 per window & 0.996 / 0.995 & 1 \\
+  \midrule
+  \multicolumn{3}{@{}l}{\emph{HLL++, rsd 0.05, 1.03M (product, window) groups}} \\
+  memory per group & 416\,B & 11.6\,B avg. \\
+  time, all groups & 4.9\,s & 7.3\,s \\
+  mean / p95 rel.\ error ($\ge$50 users) & 2.6\% / 6\% & 0 \\
+  \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.9\columnwidth]{figures/fig_cms.pdf}
+  \caption{Mean over-count vs memory for our CMS ($d=5$) and Spark's built-in sketch ($d=7$) at the
+  same $\varepsilon$. The exact map needs at least 1.27\,MB.}
+  \label{fig:cms}
+\end{figure}
+
+\textbf{Count-Min Sketch.} Table~\ref{tab:pds} and Figure~\ref{fig:cms} show the trade-off. At
+$\varepsilon=0.001$ the sketch uses 12$\times$ less memory than the exact map (a lower bound that
+grows with the catalogue), every count stays within the guaranteed bound, and the mean over-count is
+265 views against 1.94M. Spark's built-in sketch of similar size has a 1.8$\times$ larger mean error,
+since it uses 2000 columns and 7 rows for the same $\varepsilon$. Over 446 five-minute windows the
+candidate list finds the true top-10 completely in 96.4\% of windows (worst window 9/10); at
+$\varepsilon=0.01$ (11\,KB) recall@10 drops to 0.86.
+
+\textbf{HyperLogLog.} The measured error (2.6\%) stays inside the theoretical 4.6\%. The comparison is
+honest about a limit: most (product, window) groups have only one or two shoppers, so the exact set
+averages 11.6\,B and HLL saves memory only for popular products. We keep it because its 416\,B is a
+fixed bound: during a flash sale with 10{,}000 shoppers an exact set would need about 80\,KB for that
+one product. Raising precision to 1\% error costs 13\,KB per group and 26$\times$ the time.
+
+\begin{table}[t]
+  \caption{Throughput and end-to-end latency (event time to MongoDB write) at three replay rates.}
+  \label{tab:lat}
+  \small
+  \begin{tabular}{@{}rrrrr@{}}
+  \toprule
+  \textbf{target ev/s} & \textbf{processed ev/s} & \textbf{median} & \textbf{p95} & \textbf{p95 oldest} \\
+  \midrule
+  300   & 300   & 2.6\,s & 2.7\,s & 5.2\,s \\
+  1{,}000 & 1{,}017 & 2.9\,s & 3.9\,s & 6.7\,s \\
+  3{,}000 & 2{,}666 & 3.9\,s & 8.0\,s & 15.1\,s \\
+  \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Throughput and latency.} Table~\ref{tab:lat} shows that up to 1{,}000 events/s the pipeline
+keeps up with the input and the median latency stays below 3\,s, mostly the wait for the next 5\,s trigger. At
+3{,}000 events/s it saturates at about 2{,}700 events/s and the oldest events in a batch wait up to
+15\,s, which marks the capacity of a single laptop node.
+
+\section{Demonstration}\label{sec:demo}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/screenshot.png}
+  \caption{The owner dashboard during a flash sale. Left, the Overview tab: \co{1} visitor-rate
+  control, \co{2} tabs, \co{3} last-5-minute figures, \co{4} estimated cart value not converted in
+  the last hour. Top right: \co{5} the flash-sale product in the \emph{Selling fast} tab. Bottom right:
+  \co{6} sketch width and depth in the sketch lab, with the error on the current window.}
+  \label{fig:ui}
+\end{figure*}
+Figure~\ref{fig:ui} shows the dashboard. Visitors play the store owner in three scenarios.
+
+\textbf{S1: Catch a flash sale.} The visitor picks a product in the sidebar and starts a flash sale of
+extra views. Within a few seconds the live figures \co{3} rise, and after the next window slide the
+product appears in the \emph{Selling fast} tab \co{5}: in Figure~\ref{fig:ui} it has 3{,}217 views in
+5 minutes, 322$\times$ its normal level of 9. They learn how windows and the watermark turn raw clicks into an alert.
+
+\textbf{S2: Spot a product to fix.} The visitor starts a second flash sale with the cart share set to
+zero: the product collects views but no carts, and after the next Spark SQL refresh ($\le$60\,s) it
+appears in \emph{Products to fix}, while \co{4} and the \emph{Categories \& brands} tab show the
+money and the funnel step where shoppers leave. They learn what the batch join over stored windows
+adds to the streaming counts. Switching \co{1} from \emph{Normal} to \emph{Rush hour} shows, in
+\emph{Pipeline health}, how latency responds to load.
+
+\textbf{S3: Pay less memory, accept more error.} In the sketch lab \co{6} the visitor rebuilds the
+sketch of the current window with fewer columns. At the default 2719 columns the live window of
+Figure~\ref{fig:ui} (24{,}337 views) shows a mean over-count of 1.9 views and the exact top-10; narrowing it ten-fold saves 90\% of the memory
+while the error grows about 18$\times$ and the top-10 starts to change, matching Figure~\ref{fig:cms}.
+
+\section{Related Work}
+Structured Streaming~\cite{armbrust2018structured} and Spark SQL~\cite{armbrust2015sparksql} provide
+the engine and Kafka~\cite{kreps2011kafka} the durable log. Count-Min Sketch~\cite{cormode2005cms} and
+HyperLogLog~\cite{flajolet2007hll,heule2013hll} are the standard summaries for frequencies and
+distinct counts, and Space-Saving~\cite{metwally2005spacesaving} tracks top-$k$ items with bounded
+counters. EvenTweet~\cite{abdelhaq2013eventweet} detects localized events online from a tweet stream
+with time windows and keyword bursts; ShopFlow applies the same idea of windowed burst detection to
+products instead of keywords. Commercial analytics tools report funnels with delay and sampling.
+ShopFlow differs by combining per-product windowed funnels, sketches whose error the user can
+inspect live, and an owner-facing control loop in one open pipeline.
+
+\section{Conclusions}
+ShopFlow shows that a small big-data stack can give a store owner live, per-product answers with
+bounded memory: a 106\,KB sketch per window finds the top products almost perfectly, and the pipeline
+answers within a few seconds up to about 2{,}600 events/s on one laptop. Future work is session-level
+matching of carts and purchases and a multi-node deployment.
+
+\textbf{Acknowledgement.} An AI assistant (Claude, Anthropic) was used to help write code, debug the
+pipeline and edit the text. The author checked and can explain all code and results.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{refs}
+\end{document}
