@@ -23,12 +23,12 @@ import cms  # noqa: E402
 MONGO_URI = "mongodb://localhost:27017"
 DB_NAME = "shopflow"
 REFRESH = "3s"
-MIN_BASE_WINDOWS = 3          # history needed before trending alerts are trusted
+MIN_BASE_WINDOWS = 1          # earlier 5-minute periods needed before trending alerts start (1 = 5 minutes)
 TRAFFIC = {"Quiet": 100, "Normal": 300, "Busy": 1000, "Rush hour": 3000}
 
-# Palette: retail signage. Views blue -> cart yellow -> bought green; red = money not collected.
-INK, PAPER, MUTED, LINE = "#1D2A44", "#F6F8FC", "#5B6780", "#DDE3EE"
-BLUE, YELLOW, GREEN, CORAL = "#4C7DF0", "#FFC83D", "#1FA38A", "#F2545B"
+# Palette: views blue -> cart amber -> bought green; red = money not collected.
+INK, PAPER, MUTED, LINE = "#13213F", "#F3F7FC", "#52607A", "#DDE5F0"
+BLUE, YELLOW, GREEN, CORAL = "#2F6FED", "#F5A524", "#0CA678", "#F04E4E"
 
 st.set_page_config(page_title="ShopFlow", page_icon="🏷️", layout="wide")
 st.markdown(f"<style>{(Path(__file__).parent / 'style.css').read_text()}</style>", unsafe_allow_html=True)
@@ -323,7 +323,7 @@ def overview():
                           "Send reminder"))
         if not items:
             msg = ("Nothing urgent right now." if n_base >= MIN_BASE_WINDOWS else
-                   "Collecting a baseline for the alerts: they start about 15 minutes after the store opens.")
+                   f"Collecting a baseline for the alerts: they start about {MIN_BASE_WINDOWS * 5} minutes after the store opens.")
             st.markdown(f'<div class="calm">{msg}</div>', unsafe_allow_html=True)
         for cls, ico, what, why, ref, act in items:
             st.markdown(f'<div class="todo {cls}"><div class="ico">{ico}</div><div><div class="what">'
@@ -430,7 +430,7 @@ def unpaid_carts():
                               alt.Tooltip("carts:Q", title="Added to cart"),
                               alt.Tooltip("purchases:Q", title="Bought")])
              .properties(height=34 * len(ab))
-             .configure_axis(labelFont="Figtree", labelFontSize=13, labelColor=INK, domain=False,
+             .configure_axis(labelFont="Nunito Sans", labelFontSize=13, labelColor=INK, domain=False,
                              ticks=False, labelLimit=260)
              .configure_view(stroke=None))
     st.altair_chart(chart, use_container_width=True)
@@ -471,7 +471,7 @@ def categories():
             y=alt.Y("name:N", sort="-x", title=None),
             tooltip=["name", "views", "carts", "purchases"] + (["revenue"] if has_rev else []))
             .properties(height=34 * len(cat)).configure_view(stroke=None)
-            .configure_axis(labelFont="Figtree", labelFontSize=13, labelColor=INK, domain=False, ticks=False),
+            .configure_axis(labelFont="Nunito Sans", labelFontSize=13, labelColor=INK, domain=False, ticks=False),
             use_container_width=True)
     with right:
         st.markdown("#### Where shoppers buy and where they only look")
@@ -507,13 +507,10 @@ with tab_cats:
 # How it works (for the course demo): sketches and pipeline health
 # -------------------------------------------------------------------------------------
 with tab_tech:
-    st.markdown('<p class="section-note">The technical side of the dashboard: how accurate the memory-saving '
-                'sketches are, and how fast data moves from Kafka to this page.</p>', unsafe_allow_html=True)
     tab_sketch, tab_health = st.tabs(["Sketch lab", "Pipeline health"])
 with tab_sketch:
-    st.markdown("The streaming job counts the exact views per product and, in parallel, keeps a "
-                "**Count-Min Sketch** of fixed size per window. Rebuild the sketch with another size to see "
-                "what saving memory costs in accuracy.")
+    st.markdown("**Count-Min Sketch** of the current 5-minute window. Change the width or depth to compare "
+                "memory and error.")
     s1, s2 = st.columns(2)
     w_sel = s1.select_slider("Sketch width w (columns)", [20, 50, 100, 200, 500, 1000, 2719, 5000, 10000], 2719)
     d_sel = s2.slider("Sketch depth d (rows)", 1, 8, 5)
@@ -546,7 +543,7 @@ def sketch_lab(w: int, d: int):
     c = st.columns(5)
     c[0].metric("Sketch memory", f"{sketch_kb:,.1f} KB", f"{sketch_kb / exact_kb:.0%} of exact" if exact_kb else None,
                 delta_color="off")
-    c[1].metric("Mean over-count", f"{err.mean():.2f} views")
+    c[1].metric("Mean over-count (views)", f"{err.mean():.1f}")
     c[2].metric("Max over-count", f"{err.max():,}")
     c[3].metric(f"Within ε·N = {eps * n_total:,.0f}", f"{(err <= eps * n_total).mean():.1%}",
                 f"target ≥ {1 - np.exp(-d):.1%}", delta_color="off")
@@ -558,8 +555,7 @@ def sketch_lab(w: int, d: int):
         curve.append({"width": ww, "mean over-count": e.mean(), "chosen": ww == w})
     curve = pd.DataFrame(curve)
     left, right = st.columns(2)
-    left.caption(f"Mean over-count vs width. The exact map needs at least {exact_kb:,.0f} KB "
-                 "and grows with the catalogue.")
+    left.caption(f"Mean over-count for each width. Exact counting needs at least {exact_kb:,.0f} KB.")
     base = alt.Chart(curve).encode(x=alt.X("width:Q", scale=alt.Scale(type="log"), title="width (log)"),
                                    y=alt.Y("mean over-count:Q", title="mean over-count (views)"))
     left.altair_chart(base.mark_line(color=BLUE) + base.mark_point(filled=True, size=90, color=CORAL)
@@ -573,10 +569,8 @@ def sketch_lab(w: int, d: int):
         t["over_count"] = t.est_views - t.exact_views
         info = product_info(t.product_id)
         t["product"] = [nice_name(info.get(p), p)[0] + f" #{p}" for p in t.product_id]
-        right.caption(f"Top products from the streaming sketch (w={hh['cms_width']}, d={hh['cms_depth']}, "
-                      f"{hh['cms_memory_bytes'] / 1024:.0f} KB) next to the exact count. The two are saved by "
-                      "separate queries a few seconds apart, so a small difference below zero is timing, "
-                      "not sketch error (the sketch never under-counts).")
+        right.caption(f"Top 10 from the streaming sketch (w={hh['cms_width']}, d={hh['cms_depth']}) and the "
+                      "exact views. A small negative value means the two were saved a few seconds apart.")
         right.dataframe(t[["product", "est_views", "exact_views", "over_count"]], hide_index=True,
                         width="stretch", height=300)
         # The CMS bounds each count; it does not promise that the bounded candidate list holds every
@@ -585,13 +579,11 @@ def sketch_lab(w: int, d: int):
         kth = np.sort(exact)[::-1][k - 1]
         truth = set(ids[exact >= kth].tolist())
         found = len(set(t.product_id.tolist()) & truth)
-        right.metric("Streaming top-10 recall", f"{min(found, k)}/{k}",
-                     "from the sketch's candidate list, ties counted", delta_color="off")
+        right.metric("Streaming top-10 recall", f"{min(found, k)}/{k}")
 
     st.markdown("#### HyperLogLog: distinct shoppers per product")
-    st.caption("Each product window also stores `users_hll`, the number of different shoppers estimated with "
-               "HyperLogLog (416 bytes per product, about 5% error). Its accuracy against the exact count is "
-               "measured offline by SketchEval: see `results/hll_eval.csv`.")
+    st.caption("Different shoppers per product in the current window, estimated with HyperLogLog "
+               "(416 bytes per product).")
     top = df.sort_values("users_hll", ascending=False).head(5)
     info = product_info(top.product_id)
     top["product"] = [nice_name(info.get(p), p)[0] + f" #{p}" for p in top.product_id]
