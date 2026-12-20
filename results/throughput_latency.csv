@@ -1,0 +1,4 @@
+target_rate,producer_rate,processed_per_s,batches,latency_avg_median_s,latency_avg_p95_s,latency_max_p95_s
+300,300.0,300.1,18,2.63,2.68,5.16
+1000,1000.0,1017.3,18,2.87,3.9,6.73
+3000,3000.0,2665.9,11,3.9,7.95,15.13
