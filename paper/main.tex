@@ -116,6 +116,15 @@ sales rather than counting abandoned carts. The difference is floored at zero pe
 summing, because many REES46 purchases have no cart event and would otherwise cancel other products'
 carts.
 
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/screenshot.png}
+  \caption{The owner dashboard during a flash sale. Left, the Overview tab: \co{1} visitor-rate
+  control, \co{2} tabs, \co{3} last-5-minute figures, \co{4} estimated cart value not converted in
+  the last hour. Top right: \co{5} the flash-sale product in the \emph{Selling fast} tab. Bottom right:
+  \co{6} sketch width and depth in the sketch lab, with the error on the current window.}
+  \label{fig:ui}
+\end{figure*}
 \section{Performance Highlights}
 All numbers come from the 2M-event sample (1{,}936{,}686 views) on a laptop with 8 cores and 7.8\,GB
 RAM, Docker limited to 3.7\,GB and Spark in local mode. The scripts that produce them are in the
@@ -125,6 +134,7 @@ repository.
   \caption{Sketches vs exact, at the parameters used in the system.}
   \label{tab:pds}
   \small
+  \setlength{\tabcolsep}{4pt}
   \begin{tabular}{@{}lrr@{}}
   \toprule
    & \textbf{Approximate} & \textbf{Exact} \\
@@ -132,14 +142,14 @@ repository.
   \multicolumn{3}{@{}l}{\emph{CMS, $\varepsilon=0.001$, $\delta=0.01$, all views}} \\
   memory & 106\,KB & $\ge$1.27\,MB \\
   build time & 307\,ms & 1{,}274\,ms \\
-  mean / max over-count & 265 / 1{,}263 views & 0 \\
+  mean / max over-count (views) & 265 / 1{,}263 & 0 \\
   counts within $\varepsilon N$ & 100\% & -- \\
   recall@10 / @20 per window & 0.996 / 0.995 & 1 \\
   \midrule
   \multicolumn{3}{@{}l}{\emph{HLL++, rsd 0.05, 1.03M (product, window) groups}} \\
   memory per group & 416\,B & 11.6\,B avg. \\
   time, all groups & 4.9\,s & 7.3\,s \\
-  mean / p95 rel.\ error ($\ge$50 users) & 2.6\% / 6\% & 0 \\
+  rel.\ error, mean / p95 ($\ge$50 users) & 2.6\% / 6\% & 0 \\
   \bottomrule
   \end{tabular}
 \end{table}
@@ -167,7 +177,7 @@ fixed bound: during a flash sale with 10{,}000 shoppers an exact set would need 
 one product. Raising precision to 1\% error costs 13\,KB per group and 26$\times$ the time.
 
 \begin{table}[t]
-  \caption{Throughput and end-to-end latency (event time to MongoDB write) at three replay rates.}
+  \caption{Throughput and end-to-end latency (producer send to Spark micro-batch processing) at three replay rates.}
   \label{tab:lat}
   \small
   \begin{tabular}{@{}rrrrr@{}}
@@ -187,21 +197,12 @@ keeps up with the input and the median latency stays below 3\,s, mostly the wait
 15\,s, which marks the capacity of a single laptop node.
 
 \section{Demonstration}\label{sec:demo}
-\begin{figure*}[t]
-  \centering
-  \includegraphics[width=\textwidth]{figures/screenshot.png}
-  \caption{The owner dashboard during a flash sale. Left, the Overview tab: \co{1} visitor-rate
-  control, \co{2} tabs, \co{3} last-5-minute figures, \co{4} estimated cart value not converted in
-  the last hour. Top right: \co{5} the flash-sale product in the \emph{Selling fast} tab. Bottom right:
-  \co{6} sketch width and depth in the sketch lab, with the error on the current window.}
-  \label{fig:ui}
-\end{figure*}
 Figure~\ref{fig:ui} shows the dashboard. Visitors play the store owner in three scenarios.
 
 \textbf{S1: Catch a flash sale.} The visitor picks a product in the sidebar and starts a flash sale of
 extra views. Within a few seconds the live figures \co{3} rise, and after the next window slide the
-product appears in the \emph{Selling fast} tab \co{5}: in Figure~\ref{fig:ui} it has 3{,}217 views in
-5 minutes, 322$\times$ its normal level of 9. They learn how windows and the watermark turn raw clicks into an alert.
+product appears in the \emph{Selling fast} tab \co{5}: in Figure~\ref{fig:ui} it has 5{,}077 views in
+5 minutes, 147$\times$ its normal level of 34. They learn how windows and the watermark turn raw clicks into an alert.
 
 \textbf{S2: Spot a product to fix.} The visitor starts a second flash sale with the cart share set to
 zero: the product collects views but no carts, and after the next Spark SQL refresh ($\le$60\,s) it
@@ -212,7 +213,7 @@ adds to the streaming counts. Switching \co{1} from \emph{Normal} to \emph{Rush 
 
 \textbf{S3: Pay less memory, accept more error.} In the sketch lab \co{6} the visitor rebuilds the
 sketch of the current window with fewer columns. At the default 2719 columns the live window of
-Figure~\ref{fig:ui} (24{,}337 views) shows a mean over-count of 1.9 views and the exact top-10; narrowing it ten-fold saves 90\% of the memory
+Figure~\ref{fig:ui} (102{,}691 views) shows a mean over-count of 12 views and the exact top-10; narrowing it ten-fold saves 90\% of the memory
 while the error grows about 18$\times$ and the top-10 starts to change, matching Figure~\ref{fig:cms}.
 
 \section{Related Work}
