@@ -6,7 +6,7 @@ Sara Oraib Hamarsheh (12557763). Supervised by Dr. Hamed Abdelhaq.
 ShopFlow is a live dashboard for an online store owner. It shows which products are selling fast,
 which products get many views but no carts, and how much money is left in carts that were not bought.
 
-![ShopFlow dashboard](docs/dashboard.png)
+![ShopFlow dashboard, Overview tab](docs/overview.png)
 
 ## How it works
 
@@ -19,6 +19,8 @@ which products get many views but no carts, and how much money is left in carts 
 5. Every minute, Spark SQL joins the saved windows with the product list and calculates the insights.
 6. A Streamlit dashboard reads MongoDB. From its sidebar you can change the number of visitors,
    close the shop, or start a flash sale, and the producer reacts within a second.
+7. In the "Find a product" tab you can pick one product and see its views, carts, orders and
+   revenue for the last hour (this uses the `{product_id, window_end}` index in MongoDB).
 
 ## What you need
 
