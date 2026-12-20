@@ -54,6 +54,7 @@ Our contributions are:
 \begin{figure*}[t]
   \centering
   \includegraphics[width=0.92\textwidth]{figures/fig_architecture.pdf}
+  \Description{Pipeline diagram: producer, Kafka, Spark Structured Streaming, MongoDB, Spark SQL batch job and Streamlit dashboard, with a dashed control loop from the dashboard back to the producer.}
   \caption{ShopFlow architecture. Numbers match the text. The dashed line is the control loop: the
   dashboard writes control documents to MongoDB that the producer reads every second.}
   \label{fig:arch}
@@ -86,6 +87,16 @@ collections: low conversion, unconverted cart value, and funnels per category an
 Section~\ref{sec:demo}.
 \end{itemize}
 
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/screenshot.png}
+  \Description{Screenshots of the ShopFlow dashboard: the Overview tab with live figures, the Selling fast tab with the flash-sale product, and the sketch lab with sliders for sketch width and depth.}
+  \caption{The owner dashboard. Left, the Overview tab: \co{1} visitor-rate
+  control, \co{2} tabs, \co{3} last-5-minute figures, \co{4} estimated cart value not converted in
+  the last hour. Top right: \co{5} the flash-sale product in the \emph{Selling fast} tab. Bottom right:
+  \co{6} sketch width and depth in the sketch lab, with the error on the current window.}
+  \label{fig:ui}
+\end{figure*}
 \section{Key Techniques}\label{sec:tech}
 \textbf{Windows.} Query~1 groups events by product in windows of 5\,min sliding every 1\,min, with a
 2-minute watermark, \emph{update} output mode and a 5\,s trigger. Five minutes hold enough events
@@ -117,15 +128,6 @@ sales rather than counting abandoned carts. The difference is floored at zero pe
 summing, because many REES46 purchases have no cart event and would otherwise cancel other products'
 carts.
 
-\begin{figure*}[t]
-  \centering
-  \includegraphics[width=\textwidth]{figures/screenshot.png}
-  \caption{The owner dashboard. Left, the Overview tab: \co{1} visitor-rate
-  control, \co{2} tabs, \co{3} last-5-minute figures, \co{4} estimated cart value not converted in
-  the last hour. Top right: \co{5} the flash-sale product in the \emph{Selling fast} tab. Bottom right:
-  \co{6} sketch width and depth in the sketch lab, with the error on the current window.}
-  \label{fig:ui}
-\end{figure*}
 \section{Performance Highlights}
 All numbers come from the 2M-event sample (1{,}936{,}686 views) on a laptop with 8 cores and 7.8\,GB
 RAM, Docker limited to 3.7\,GB and Spark in local mode. The scripts that produce them are in the
@@ -158,6 +160,7 @@ repository.
 \begin{figure}[t]
   \centering
   \includegraphics[width=0.9\columnwidth]{figures/fig_cms.pdf}
+  \Description{Log-log plot of mean over-count against sketch memory; both sketches fall as memory grows, and ShopFlow's sketch has lower error than Spark's at the same epsilon.}
   \caption{Mean over-count vs memory for our CMS ($d=5$) and Spark's built-in sketch ($d=7$) at the
   same $\varepsilon$. The exact map needs at least 1.27\,MB.}
   \label{fig:cms}
