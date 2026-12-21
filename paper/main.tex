@@ -15,15 +15,15 @@
 \email{saraoraib6@gmail.com}
 
 \begin{abstract}
-Store owners read yesterday's report, too late to act on a sudden rush or an item nobody buys. ShopFlow turns a store's click stream into live answers:
+A daily report comes too late for a store owner facing a sudden rush. ShopFlow turns a store's click stream into live answers:
 which products are selling fast, which attract views but no orders, how much cart value is not
-converted to sales, and where shoppers leave the funnel per category and brand. Events flow through
-Kafka into Spark Structured Streaming, which keeps 5-minute sliding windows per product, estimates
-distinct shoppers with HyperLogLog and the most viewed products with a 106\,KB Count-Min Sketch, and
-writes to MongoDB, where Spark SQL computes the insights. On a laptop the pipeline sustains about
-2{,}600 events/s with a median latency under 4\,s, and the sketch recovers 99.6\% of each window's
-top-10 products. Visitors play the store owner: they start a flash sale, change the visitor rate and shrink
-the sketch to see what saving memory costs in accuracy.
+bought, and where shoppers leave the funnel. The challenge is to follow 81k products within
+seconds and in bounded memory. Events flow through Kafka into Spark Structured Streaming, which keeps
+5-minute sliding windows per product, bounded by a watermark, counts distinct shoppers
+with HyperLogLog and the most viewed products with a 106\,KB Count-Min Sketch, and writes to MongoDB,
+where Spark SQL computes the insights. On a laptop the pipeline sustains about 2{,}600 events/s with a
+median latency under 4\,s, and the sketch recovers 99.6\% of each window's top-10 products. Visitors start
+flash sales, change traffic and shrink the sketch to see what saved memory costs in accuracy.
 Code: \url{https://github.com/saraoraib/ShopFlow}
 \end{abstract}
 
