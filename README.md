@@ -107,7 +107,3 @@ python scripts/plot_eval.py
 ```
 
 More details are in the paper: `paper/ShopFlow - Paper.pdf`.
-
-## Note
-
-I used an AI assistant (Claude) to help with parts of the code and the text.
