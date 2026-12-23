@@ -152,11 +152,11 @@ object SketchEval {
     val estTop10 = exact.keys.toSeq.map(id => id -> est(id)).sortBy(-_._2).take(10).map(_._1).toSet
 
     Seq(
-      f"${errors.sum.toDouble / errors.size}%.3f",                  // mean over-count
+      f"${errors.sum.toDouble / errors.size}%.3f",         // mean over-count
       errors.max.toString,                                           // max over-count
       f"${errors.count(_ <= bound).toDouble / errors.size}%.5f",    // share within the bound
-      f"${top100Err.sum / top100Err.length}%.5f",                    // mean relative error of the top 100
-      f"${(estTop10 & top10).size / 10.0}%.2f"                       // top-10 recall
+      f"${top100Err.sum / top100Err.length}%.5f",        // mean relative error of the top 100
+      f"${(estTop10 & top10).size / 10.0}%.2f"       // top-10 recall
     )
   }
 

@@ -3,27 +3,27 @@ package shopflow
 // All the settings of the project.
 
 case class Config(
-    kafka: String           = "kafka:29092",
-    topic: String           = "shop-events",
+    kafka: String   = "kafka:29092",
+    topic: String   = "shop-events",
     startingOffsets: String = "latest",
-    mongoUri: String        = "mongodb://mongo:27017",
-    db: String              = "shopflow",
-    checkpoint: String      = "/tmp/shopflow-checkpoints",
+    mongoUri: String  = "mongodb://mongo:27017",
+    db: String  = "shopflow",
+    checkpoint: String  = "/tmp/shopflow-checkpoints",
     // streaming design
-    window: String          = "5 minutes",
-    slide: String           = "1 minute",
-    watermark: String       = "2 minutes",
-    trigger: String         = "5 seconds",
+    window: String = "5 minutes",
+    slide: String  = "1 minute",
+    watermark: String  = "2 minutes",
+    trigger: String  = "5 seconds",
     // probabilistic data structures
-    hllRsd: Double          = 0.05,   // HLL error 5% (p = 9, 416 bytes)
-    cmsEps: Double          = 0.001,  // CMS error
-    cmsDelta: Double        = 0.01,   // CMS failure probability
-    topK: Int               = 20,     // top products per window
+    hllRsd: Double = 0.05,   // HLL error 5% (p = 9, 416 bytes)
+    cmsEps: Double = 0.001,  // CMS error
+    cmsDelta: Double  = 0.01,   // CMS failure probability
+    topK: Int  = 20,     // top products per window
     // batch jobs
-    input: String           = "/data/sample.csv",
-    out: String             = "/results",
-    insightsSeconds: Int    = 60,     // run the insights every 60 s
-    minViews: Int           = 20      // min views for "low conversion"
+    input: String  = "/data/sample.csv",
+    out: String = "/results",
+    insightsSeconds: Int  = 60,     // run the insights every 60 s
+    minViews: Int  = 20      // min views for "low conversion"
 )
 
 object Config {
